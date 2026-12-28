@@ -203,3 +203,6 @@ import `turul-rpc` directly — that's the whole point of the migration.
   by one, so `batch` does not appear there.
 - 2026-12-28: `SessionContext::new` added. It is a method of a re-exported
   type, so the shim shows it and the framework CHANGELOG has to list it.
+- 2026-12-28: The prelude gains `typed` and `TypedError` (ADR-006), so the
+  shim shows them there and the framework CHANGELOG has to list them. No
+  existing trait, type or signature changes.

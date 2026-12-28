@@ -1,13 +1,13 @@
 # ADR-006: Less to write for a first handler
 
-**Status**: Proposed. Only `SessionContext::new` is implemented.
+**Status**: Accepted. Macros are deferred.
 **Date**: 2026-12-28
 
 ## Context
 
-A first server should be short, with more available when it is needed. Today a method that divides two numbers needs an
-error type, a mapping to a JSON-RPC error, a handler type, a trait implementation with three parameters it mostly
-ignores, and parameters taken out of a map by hand.
+A first server should be short, with more available when it is needed. With the handler trait alone, a method that divides
+two numbers needs an error type, a mapping to a JSON-RPC error, a handler type, a trait implementation with three
+parameters it mostly ignores, and parameters taken out of a map by hand.
 
 | What is repeated | Who has to say it |
 |---|---|
@@ -22,83 +22,84 @@ ignores, and parameters taken out of a map by hand.
 
 ## Decision
 
-### 1. `SessionContext::new(session_id)`: implemented
+### 1. `SessionContext::new(session_id)`
 
 The other fields start empty and `timestamp` is the current time, as its documentation has always said. In a browser
 (`wasm32-unknown-unknown`) the standard library has no clock, and `timestamp` is `0`. All fields stay public, so anything
 can be set afterwards. There is no `Default`: a context without a session id should be a choice.
 
-### 2. Handlers from typed functions: proposed
-
-Ordinary Rust removes most of the rest. This runs today, with about thirty lines of adapter in the application
-([`handler_styles.rs`](../../crates/turul-rpc/examples/handler_styles.rs)). Its test checks that both styles answer
-alike.
-
-Before:
+### 2. `typed(function)`: a handler from an async function
 
 ```rust,ignore
-struct Divide;
-
-#[async_trait]
-impl JsonRpcHandler for Divide {
-    type Error = CalcError;
-
-    async fn handle(
-        &self,
-        _method: &str,
-        params: Option<RequestParams>,
-        _session: Option<SessionContext>,
-    ) -> Result<Value, CalcError> {
-        let params = params.map_or(Value::Null, |params| params.to_value());
-        let Operands { a, b } = serde_json::from_value(params)?;
-        if b == 0.0 {
-            return Err(CalcError::DivisionByZero);
-        }
-        Ok(json!(a / b))
-    }
+#[derive(Deserialize)]
+struct Operands {
+    a: f64,
+    b: f64,
 }
 
-dispatcher.register_method("divide".into(), Divide);
-```
-
-After:
-
-```rust,ignore
-async fn divide(Operands { a, b }: Operands) -> Result<f64, CalcError> {
-    if b == 0.0 {
+async fn divide(args: Operands) -> Result<f64, CalcError> {
+    if args.b == 0.0 {
         return Err(CalcError::DivisionByZero);
     }
-    Ok(a / b)
+    Ok(args.a / args.b)
 }
 
 dispatcher.register_method("divide".into(), typed(divide));
 ```
 
-The question for the maintainer: **may `turul-rpc` gain a `typed` function that turns an async function with `serde`
-parameters into a handler?** Nothing breaks without it; each application writes the adapter or the trait.
+The owner is `turul_rpc_server::typed`, re-exported by the facade and its prelude. The function takes any
+`DeserializeOwned` type and returns any `Serialize` type, the application's own structs included. The trait, the
+dispatchers and their signatures do not change: `typed` returns an ordinary `JsonRpcHandler`.
 
-If accepted, these are to be settled first:
+**Parameters**
 
-- State and the session. A closure can capture state. A second form that also takes the session may be enough.
-- Results. `Into<Value>` cannot fail but excludes types that only implement `Serialize`.
-- Where it lives. A new module of `turul-rpc-server`, so that the shim does not show it (ADR-003).
-- `FunctionHandler`, which was meant for this. It takes boxed futures and raw parameters, and its notification type
-  cannot be inferred when there is no notification handler. It stays until a release that may remove public items.
+- By name or by position, as `serde` reads a struct from an object or an array.
+- No parameters may arrive as no `params` at all, as `{}` or as `[]`. All three suit a function of `()`, an `Option`, or a
+  struct whose fields all have defaults.
 
-### 3. Macros: not now
+**Errors**
+
+| What went wrong | Reply | `TypedError` |
+|---|---|---|
+| The parameters are not what the function takes. It is not called | `-32602`, with `serde`'s description | `InvalidParams` |
+| The function returned an error | whatever its `ToJsonRpcError` says | `Application` |
+| The result could not be written as JSON | `-32603`, without the cause, which is the server's own business | `Encoding` |
+
+**Notifications** do nothing, as with any handler that does not implement `handle_notification`. The function is not
+called. A method that takes notifications, or needs the session, implements the trait.
+
+**The error type.** A handler has one error type, and it is the dispatcher's. A dispatcher with typed functions on it is
+therefore a `JsonRpcDispatcher<TypedError<CalcError>>`. The compiler infers this; it shows only where the type is written
+down. A trait handler beside them has `type Error = TypedError<CalcError>`, and `?` converts a `CalcError`. That is the
+price of the choice. The alternatives cost more:
+
+| Alternative | Why not |
+|---|---|
+| The application's error implements `From<serde_json::Error>` | Every application writes a variant and a mapping for a failure that is not its own, and each could answer with another code |
+| A new method on `JsonRpcHandler` that can return a JSON-RPC error, which the dispatchers call instead of `handle` | `handle` would still have to exist for a typed function, with no error it could return. Any wrapper that calls `handle`, as all do today, would panic on a client's bad parameters |
+| Registration methods of their own on the dispatchers | `JsonRpcDispatcher` has only public fields, so it cannot gain a private one without breaking code that builds it (ADR-003) |
+
+A dispatcher whose error type is fixed elsewhere, such as a framework's `JsonRpcDispatcher<McpError>`, cannot take a typed
+function as it is. No such framework has asked for it.
+
+`FunctionHandler` was meant for this. It takes boxed futures and raw parameters, and its notification type cannot be
+inferred when there is no notification handler. It is a public item of the original crate, so it stays until a release
+that may remove those (ADR-004).
+
+### 3. Macros: deferred
 
 What a macro would add to the form above, as a sketch that has not been compiled:
 
 ```rust,ignore
 #[rpc_method(name = "divide")]
-async fn divide(params: Operands) -> Result<f64, CalcError> { /* the same body */ }
+async fn divide(args: Operands) -> Result<f64, CalcError> { /* the same body */ }
 
 rpc_methods!(dispatcher, [divide]);
 ```
 
 It saves the method's name at registration and nothing else. Against that: a procedural-macro crate, which ADR-004
-leaves out, slower builds, and errors that point into generated code. Reconsider when typed functions are in use and an
-application registers enough methods for the list itself to be a burden.
+leaves out, slower builds, and errors that point into generated code. Reconsider when a framework that uses typed
+functions shows what else a macro would save.
 
 ### 4. Scheduling stays out of `turul-rpc`
 
@@ -113,10 +114,13 @@ A framework's macro, such as turul-mcp-framework's for tools, is where such an a
 
 ## Consequences
 
-- The trait stays the full interface. Typed functions would be a shorter way in, on the same dispatcher.
-- turul-http's examples can drop the `SessionContext` literal once they use a release with `new`. Deriving `Display` and
-  `Error` needs only `thiserror`, and no release.
+- The trait stays the full interface. A typed function is a shorter way in, on the same dispatcher.
+- The shim shows `typed` and `TypedError` through the prelude (ADR-003).
+- turul-http's examples can drop the `SessionContext` literal once they use a release with `new`.
 
 ## Revision log
 
 - 2026-12-28: Proposed. `SessionContext::new` implemented.
+- 2026-12-28: Accepted with the typed-function adapter. The prototype needed `Into<Value>` results and
+  `From<serde_json::Error>` on the application's error; both are gone, the second by giving the adapter an error type of
+  its own. Macros deferred until framework use shows a need.
