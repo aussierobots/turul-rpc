@@ -217,11 +217,18 @@ async fn main() {
 | The client disconnects | turul-http | the handler and every task on the request's scope |
 | `request_timeout` passes (30 s by default) | turul-http, which answers a bare `503`, not JSON-RPC | the same |
 | Server shutdown, after its grace period | turul-http | the same |
-| A cancel message names the request | your framework | the child scope it keeps for that request |
+| A cancel message names the request, such as MCP's on stdio | your framework | the child scope it keeps for that request |
 
 For the last one, give each request a child scope and keep it by session and request id: ids are unique only within one
 client. Remove the entry when the call ends. Whether a cancelled request is answered is your protocol's rule. JSON-RPC
 expects a response to every request, so the example sends one; MCP says not to.
+
+MCP 2026-07-28 [cancels by transport](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/cancellation):
+
+| Transport | How a client cancels | What your framework does |
+|---|---|---|
+| Streamable HTTP | it closes the request's response stream; no message is sent | nothing more: turul-http ends the request's scope, as for any client that disconnects |
+| stdio | it sends `notifications/cancelled` with the request's id, as all requests share one stream | cancels the child scope it keeps for that id |
 
 **What cancellation does not reach**
 
@@ -324,9 +331,13 @@ How that could look in each protocol. Neither framework does this yet:
 
 | Class | MCP | A2A |
 |---|---|---|
-| `Control` | `notifications/cancelled`; also `ping` up to MCP 2025-11-25, as 2026-07-28 removed it | `CancelTask`, `GetTask` |
+| `Control` | `server/discover`; on stdio, `notifications/cancelled` | `CancelTask`, `GetTask` |
 | From the registration | `tools/call`, by the tool's name | `SendMessage`, by the agent or skill it reaches |
 | `User` | everything else | everything else |
+
+The MCP column is for 2026-07-28, which removed `ping`; for 2025-11-25 and earlier, `ping` is `Control` too.
+`server/discover` is there because the framework answers it itself, from what it already knows, and a client may wait
+for it before anything else. If answering it runs application code, leave it `User`.
 
 **The method name is not always enough.** Every MCP tool arrives as `tools/call`, so the framework has to read the tool's
 name from the parameters. It has the parsed `JsonRpcRequest` in hand before it spawns, so this costs one lookup.
