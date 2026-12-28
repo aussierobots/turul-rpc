@@ -376,13 +376,7 @@ impl Rpc {
         &self,
         request: JsonRpcRequest,
     ) -> Pin<Box<dyn Stream<Item = JsonRpcFrame> + Send>> {
-        let session = SessionContext {
-            session_id: String::new(),
-            metadata: HashMap::new(),
-            broadcaster: None,
-            timestamp: 0,
-            extensions: HashMap::new(),
-        };
+        let session = SessionContext::new("");
         self.streams
             .handle_request_streaming(request, session)
             .await

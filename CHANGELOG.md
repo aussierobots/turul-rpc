@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `turul_rpc::prelude` now has everything a handler needs: `ToJsonRpcError`, `JsonRpcErrorObject` and, with the `streams`
   feature, `JsonRpcFrame`, `StreamingJsonRpcDispatcher` and `StreamingJsonRpcHandler`. These are also reachable through
   the prelude of the `turul-mcp-json-rpc-server` shim (ADR-003).
+- `SessionContext::new(session_id)`, with everything else empty and `timestamp` set to now. As a method of a re-exported
+  type it is also reachable through the `turul-mcp-json-rpc-server` shim (ADR-003).
+- [ADR-006](docs/adr/006-handler-ergonomics.md), a proposal for handlers from typed functions, and the example
+  `handler_styles`, which shows them beside the trait. Not part of the library.
 - `turul_rpc::batch`, the batch parser, from the facade. The shim does not re-export it.
 - CI for the workspace, and for the facade under each feature set.
 - [Workload guide](docs/workloads.md), linked from the README, and `examples/`: a separate, unpublished workspace that

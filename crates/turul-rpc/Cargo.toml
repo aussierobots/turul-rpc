@@ -24,6 +24,7 @@ turul-rpc-server = { workspace = true }
 [dev-dependencies]
 async-trait.workspace = true
 futures.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true }
@@ -39,3 +40,9 @@ required-features = ["async"]
 [[example]]
 name = "in_process_round_trip"
 required-features = ["async"]
+
+# Its test checks that the two styles answer alike.
+[[example]]
+name = "handler_styles"
+required-features = ["async"]
+test = true
