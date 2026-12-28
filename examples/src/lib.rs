@@ -10,6 +10,7 @@ use std::task::Poll;
 
 use async_trait::async_trait;
 use futures::{Stream, stream};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use turul_rpc::JsonRpcMessage;
 use turul_rpc::batch::BatchOrSingle;
@@ -41,6 +42,9 @@ impl ToJsonRpcError for AppError {
         }
     }
 }
+
+/// The error of a dispatcher with [`typed`] functions on it: theirs, or that a call did not fit one.
+type Failure = TypedError<AppError>;
 
 /// What the handlers have done, so that a program can check it.
 #[derive(Default)]
@@ -80,78 +84,52 @@ impl Drop for Running {
     }
 }
 
-fn number(params: Option<&RequestParams>, name: &'static str) -> Option<u64> {
-    params?.get(name)?.as_u64()
+#[derive(Deserialize)]
+struct Key {
+    key: u64,
 }
 
 /// Waits on something else. The sleep stands in for a database or an upstream service.
-struct Lookup(Arc<Activity>);
-
-#[async_trait]
-impl JsonRpcHandler for Lookup {
-    type Error = AppError;
-
-    async fn handle(
-        &self,
-        _method: &str,
-        params: Option<RequestParams>,
-        _session: Option<SessionContext>,
-    ) -> Result<Value, AppError> {
-        let key = number(params.as_ref(), "key").ok_or(AppError::InvalidParams("`key`"))?;
-        let _running = self.0.enter();
-        let runtime = RuntimeHandle::current();
-        runtime
-            .sleep_until(runtime.now() + Duration::from_millis(50))
-            .await;
-        Ok(json!({ "key": key, "value": key * 10 }))
-    }
+async fn lookup(activity: Arc<Activity>, Key { key }: Key) -> Result<Value, AppError> {
+    let _running = activity.enter();
+    let runtime = RuntimeHandle::current();
+    runtime
+        .sleep_until(runtime.now() + Duration::from_millis(50))
+        .await;
+    Ok(json!({ "key": key, "value": key * 10 }))
 }
 
 /// Never answers, so that it can only be cancelled.
-struct Wait(Arc<Activity>);
+async fn wait(activity: Arc<Activity>) -> Result<(), AppError> {
+    let _running = activity.enter();
+    pending().await
+}
 
-#[async_trait]
-impl JsonRpcHandler for Wait {
-    type Error = AppError;
-
-    async fn handle(
-        &self,
-        _method: &str,
-        _params: Option<RequestParams>,
-        _session: Option<SessionContext>,
-    ) -> Result<Value, AppError> {
-        let _running = self.0.enter();
-        pending().await
-    }
+#[derive(Deserialize)]
+struct Below {
+    below: u64,
 }
 
 /// Computes. It gives its thread back every so often, which is also where it can be cancelled.
-struct Primes;
-
-#[async_trait]
-impl JsonRpcHandler for Primes {
-    type Error = AppError;
-
-    async fn handle(
-        &self,
-        _method: &str,
-        params: Option<RequestParams>,
-        _session: Option<SessionContext>,
-    ) -> Result<Value, AppError> {
-        let below = number(params.as_ref(), "below")
-            .filter(|below| *below <= 1_000_000)
-            .ok_or(AppError::InvalidParams("`below`, at most 1000000"))?;
-        let mut count = 0;
-        for n in 2..below {
-            if (2..).take_while(|d| d * d <= n).all(|d| n % d != 0) {
-                count += 1;
-            }
-            if n % 4096 == 0 {
-                yield_now().await;
-            }
-        }
-        Ok(json!({ "count": count }))
+async fn primes(Below { below }: Below) -> Result<Value, AppError> {
+    if below > 1_000_000 {
+        return Err(AppError::InvalidParams("`below` is at most 1000000"));
     }
+    let mut count = 0;
+    for n in 2..below {
+        if (2..).take_while(|d| d * d <= n).all(|d| n % d != 0) {
+            count += 1;
+        }
+        if n % 4096 == 0 {
+            yield_now().await;
+        }
+    }
+    Ok(json!({ "count": count }))
+}
+
+/// What a client asks to learn whether the server is alive.
+async fn status(activity: Arc<Activity>) -> Result<Value, AppError> {
+    Ok(json!({ "running": activity.running() }))
 }
 
 /// Lets the runtime run something else, or drop this task if it has been cancelled.
@@ -168,20 +146,20 @@ pub async fn yield_now() {
     .await;
 }
 
-/// Takes notifications, which have no reply.
+/// Takes notifications, which have no reply. A function would not be called for them, so this implements the trait.
 struct Log(Arc<Activity>);
 
 #[async_trait]
 impl JsonRpcHandler for Log {
-    type Error = AppError;
+    type Error = Failure;
 
     async fn handle(
         &self,
         method: &str,
         _params: Option<RequestParams>,
         _session: Option<SessionContext>,
-    ) -> Result<Value, AppError> {
-        Err(AppError::MethodNotFound(method.to_owned()))
+    ) -> Result<Value, Failure> {
+        Err(AppError::MethodNotFound(method.to_owned()).into())
     }
 
     async fn handle_notification(
@@ -189,26 +167,9 @@ impl JsonRpcHandler for Log {
         _method: &str,
         _params: Option<RequestParams>,
         _session: Option<SessionContext>,
-    ) -> Result<(), AppError> {
+    ) -> Result<(), Failure> {
         self.0.logged.fetch_add(1, Ordering::SeqCst);
         Ok(())
-    }
-}
-
-/// What a client asks to learn whether the server is alive.
-struct Status(Arc<Activity>);
-
-#[async_trait]
-impl JsonRpcHandler for Status {
-    type Error = AppError;
-
-    async fn handle(
-        &self,
-        _method: &str,
-        _params: Option<RequestParams>,
-        _session: Option<SessionContext>,
-    ) -> Result<Value, AppError> {
-        Ok(json!({ "running": self.0.running() }))
     }
 }
 
@@ -226,7 +187,10 @@ impl StreamingJsonRpcHandler for Countdown {
         _session: Option<SessionContext>,
         request_id: RequestId,
     ) -> Pin<Box<dyn Stream<Item = Result<JsonRpcFrame, AppError>> + Send>> {
-        let Some(from) = number(params.as_ref(), "from") else {
+        let from = params
+            .as_ref()
+            .and_then(|params| params.get("from")?.as_u64());
+        let Some(from) = from else {
             return Box::pin(stream::iter([Err(AppError::InvalidParams("`from`"))]));
         };
         let steps = stream::unfold(from, |left| async move {
@@ -251,7 +215,7 @@ impl StreamingJsonRpcHandler for Countdown {
 
 /// `turul-rpc`'s dispatchers, and what is known about each method.
 pub struct Rpc {
-    methods: JsonRpcDispatcher<AppError>,
+    methods: JsonRpcDispatcher<Failure>,
     streams: StreamingJsonRpcDispatcher<AppError>,
     streaming: Vec<&'static str>,
     /// Only what is not ordinary. A method that is not here is [`TaskClass::User`].
@@ -268,14 +232,17 @@ impl Rpc {
             classes: HashMap::new(),
         };
         // The protocol's own operation: the framework knows what it is.
-        rpc.method("status", Status(Arc::clone(activity)));
+        let state = Arc::clone(activity);
+        rpc.method("status", typed(move |()| status(Arc::clone(&state))));
         rpc.classes.insert("status", TaskClass::Control);
         // An application's ordinary methods say nothing about scheduling.
-        rpc.method("lookup", Lookup(Arc::clone(activity)));
-        rpc.method("wait", Wait(Arc::clone(activity)));
+        let state = Arc::clone(activity);
+        rpc.method("lookup", typed(move |key| lookup(Arc::clone(&state), key)));
+        let state = Arc::clone(activity);
+        rpc.method("wait", typed(move |()| wait(Arc::clone(&state))));
         rpc.method("log", Log(Arc::clone(activity)));
         // One that computes says so once, where it is registered.
-        rpc.computing_method("primes", Primes);
+        rpc.computing_method("primes", typed(primes));
         rpc.streams
             .register_streaming_method("countdown".to_owned(), Countdown);
         rpc.streaming.push("countdown");
@@ -285,7 +252,7 @@ impl Rpc {
     fn method(
         &mut self,
         name: &'static str,
-        handler: impl JsonRpcHandler<Error = AppError> + 'static,
+        handler: impl JsonRpcHandler<Error = Failure> + 'static,
     ) {
         self.methods.register_method(name.to_owned(), handler);
     }
@@ -293,7 +260,7 @@ impl Rpc {
     fn computing_method(
         &mut self,
         name: &'static str,
-        handler: impl JsonRpcHandler<Error = AppError> + 'static,
+        handler: impl JsonRpcHandler<Error = Failure> + 'static,
     ) {
         self.method(name, handler);
         // What the framework says of its own operations stands.

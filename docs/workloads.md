@@ -41,7 +41,7 @@ are pre-release and not on crates.io, and no `turul-rpc` crate depends on either
 
 ## Imports
 
-`turul_rpc::prelude` has the types a handler needs, with the streaming ones under the `streams` feature. Import parsing by
+`turul_rpc::prelude` has `typed` and the types a handler needs, with the streaming ones under the `streams` feature. Import parsing by
 name, from `turul_rpc::dispatch` or `turul_rpc::batch`.
 
 The preludes of turul-rt and turul-http work beside it. One name is in two of them: turul-http has a `RequestId` of its
@@ -63,49 +63,51 @@ assert_eq!(accepted.status(), StatusCode::OK);
 Any executor will do. This one has no runtime at all:
 
 ```rust
-use async_trait::async_trait;
-use serde_json::{Value, json};
+use serde::{Deserialize, Serialize};
 use turul_rpc::prelude::*;
 
 #[derive(Debug, thiserror::Error)]
-#[error("`text` is required")]
-struct MissingText;
+#[error("nothing to echo")]
+struct Nothing;
 
-impl ToJsonRpcError for MissingText {
+impl ToJsonRpcError for Nothing {
     fn to_error_object(&self) -> JsonRpcErrorObject {
-        JsonRpcErrorObject::invalid_params("`text` is required")
+        JsonRpcErrorObject::server_error(-32000, "nothing to echo", None)
     }
 }
 
-struct Echo;
+#[derive(Deserialize, Serialize)]
+struct Text {
+    text: String,
+}
 
-#[async_trait]
-impl JsonRpcHandler for Echo {
-    type Error = MissingText;
-
-    async fn handle(
-        &self,
-        _method: &str,
-        params: Option<RequestParams>,
-        _session: Option<SessionContext>,
-    ) -> Result<Value, MissingText> {
-        let params = params.ok_or(MissingText)?;
-        let text = params.get("text").ok_or(MissingText)?;
-        Ok(json!({ "text": text }))
+async fn echo(said: Text) -> Result<Text, Nothing> {
+    if said.text.is_empty() {
+        return Err(Nothing);
     }
+    Ok(said)
 }
 
 fn main() {
     let mut dispatcher = JsonRpcDispatcher::new();
-    dispatcher.register_method("echo".into(), Echo);
-    let body = r#"{"jsonrpc":"2.0","id":1,"method":"echo","params":{"text":"hi"}}"#;
-    let reply = futures::executor::block_on(dispatcher.handle_batch(body));
+    dispatcher.register_method("echo".into(), typed(echo));
+    let call = |body| futures::executor::block_on(dispatcher.handle_batch(body)).unwrap();
     assert_eq!(
-        reply.as_deref(),
-        Some(r#"{"jsonrpc":"2.0","id":1,"result":{"text":"hi"}}"#)
+        call(r#"{"jsonrpc":"2.0","id":1,"method":"echo","params":{"text":"hi"}}"#),
+        r#"{"jsonrpc":"2.0","id":1,"result":{"text":"hi"}}"#
     );
+    // The parameters do not fit, so `echo` is not called.
+    assert!(call(r#"{"jsonrpc":"2.0","id":2,"method":"echo"}"#).contains("-32602"));
 }
 ```
+
+`typed` makes a handler of an async function. Its parameters and result are any types `serde` can read and write. It
+answers parameters that do not fit with `-32602`, and a result that cannot be written as JSON with `-32603`. A closure
+can hold state, as [`Rpc::new`](../examples/src/lib.rs) shows.
+
+Implement `JsonRpcHandler` instead for a method that needs the session, takes notifications or serves several names. Beside
+typed functions its error type is `TypedError<YourError>`
+([`handler_styles`](../crates/turul-rpc/examples/handler_styles.rs) has one of each).
 
 `handle_batch` takes a raw body, whether it holds one message or a batch. To pass a `SessionContext`, parse the message
 yourself and call `handle_request_with_context`; `handle_batch` always passes `None`.
@@ -130,6 +132,7 @@ A notification has no `id` and is never answered, not even with an error.
 - `handle_batch` discards that error. Call `handle_notification` yourself if you need it.
 - A notification for a method nobody registered is `Ok(())`.
 - A handler's default `handle_notification` does nothing. Implement it for the methods that take notifications.
+- A `typed` function is not called for a notification.
 
 Over HTTP, answer a body of notifications alone with an empty `202`, as the example does. JSON-RPC does not say which
 status to use.
@@ -237,7 +240,7 @@ expects a response to every request, so the example sends one; MCP says not to.
 
 A computing handler holds its thread, and every other call on that thread waits. Two steps help, and they are separate:
 
-1. **Yield.** `Primes` in the [example service](../examples/src/lib.rs) gives its thread back every few thousand numbers.
+1. **Yield.** `primes` in the [example service](../examples/src/lib.rs) gives its thread back every few thousand numbers.
    That lets other calls in, and is where it can be cancelled. It works on every runtime.
 2. **Keep it apart.** On turul-rt, spawn it with `TaskClass::Cpu` and give the native backend a compute worker. Other
    calls then never share a thread with it.

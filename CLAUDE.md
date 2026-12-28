@@ -117,9 +117,10 @@ reach it; run this after changing it or `docs/workloads.md`, whose snippets it t
 (cd examples && cargo test --features tokio)
 ```
 
-CI: `crates.yml` tests the workspace, and the facade under each feature set. `examples.yml` runs `examples/` against `ci/turul-http.rev` and the turul-rt revision that one names, with
-`--locked`: a version bump here has to refresh `examples/Cargo.lock` too. Never run `cargo fmt --all` in `examples/`; it
-reaches the sibling repositories.
+CI: `crates.yml` tests the workspace, and the facade under each feature set, and compiles them for WebAssembly.
+`examples.yml` runs `examples/` against `ci/turul-http.rev` and the turul-rt revision that one names, with `--locked`: a
+version bump here has to refresh `examples/Cargo.lock` too. Never run `cargo fmt --all` in `examples/`; it reaches the
+sibling repositories.
 
 ### Compliance / batch tests
 
@@ -288,7 +289,7 @@ documented in framework ADR-025.
 | [003](docs/adr/003-compatibility-with-turul-mcp-json-rpc-server.md) | Shim contract: type identity, no removals/signature changes; additions reviewed and listed. |
 | [004](docs/adr/004-non-goals-for-v0-1.md) | What v0.1 explicitly does NOT do. |
 | [005](docs/adr/005-bounded-concurrent-batch.md) | **Proposed**: opt-in bounded concurrent batch. Not built. |
-| [006](docs/adr/006-handler-ergonomics.md) | **Proposed**: typed-function handlers; no macros; scheduling stays with frameworks. Only `SessionContext::new` is built. |
+| [006](docs/adr/006-handler-ergonomics.md) | `typed(function)` makes handlers of async functions; macros deferred; scheduling stays with frameworks. |
 
 ## Generally Safe Dev Commands
 

@@ -18,7 +18,7 @@ crate**; the split crates exist so you can pull in only the wire types
 Most JSON-RPC crates either hand you raw envelopes or hide the wire
 entirely. `turul-rpc` keeps a hard line between the two:
 
-1. **Handlers return `Result<Value, YourError>`** — never `JsonRpcError`.
+1. **Handlers return your own error type** — never `JsonRpcError`.
 2. **Dispatcher converts `YourError → JsonRpcError`** via your
    `ToJsonRpcError` impl. One boundary, one direction.
 3. **Transport-agnostic.** Bring your own HTTP / SSE / stdio / Lambda.
@@ -27,56 +27,60 @@ entirely. `turul-rpc` keeps a hard line between the two:
 
 ## Quick start
 
-```rust,no_run
+A method is an async function. Its parameters are any type `serde` can
+read, and its result any type `serde` can write:
+
+```rust
+use serde::Deserialize;
 use turul_rpc::prelude::*;
-use async_trait::async_trait;
-use serde_json::{json, Value};
 
 #[derive(thiserror::Error, Debug)]
-enum CalcError {
-    #[error("bad params: {0}")]
-    BadParams(&'static str),
-}
+#[error("division by zero")]
+struct DivisionByZero;
 
-impl ToJsonRpcError for CalcError {
+impl ToJsonRpcError for DivisionByZero {
     fn to_error_object(&self) -> JsonRpcErrorObject {
-        match self {
-            CalcError::BadParams(m) => JsonRpcErrorObject::invalid_params(m),
-        }
+        JsonRpcErrorObject::server_error(-32000, "division by zero", None)
     }
 }
 
-struct Add;
-
-#[async_trait]
-impl JsonRpcHandler for Add {
-    type Error = CalcError;
-
-    async fn handle(
-        &self,
-        _method: &str,
-        params: Option<RequestParams>,
-        _session: Option<SessionContext>,
-    ) -> Result<Value, CalcError> {
-        let m = params.ok_or(CalcError::BadParams("missing"))?.to_map();
-        let a = m.get("a").and_then(Value::as_f64).ok_or(CalcError::BadParams("a"))?;
-        let b = m.get("b").and_then(Value::as_f64).ok_or(CalcError::BadParams("b"))?;
-        Ok(json!({ "sum": a + b }))
-    }
+#[derive(Deserialize)]
+struct Operands {
+    a: f64,
+    b: f64,
 }
 
-# async fn run() {
-let mut d: JsonRpcDispatcher<CalcError> = JsonRpcDispatcher::new();
-d.register_method("add".into(), Add);
-# }
+async fn divide(args: Operands) -> Result<f64, DivisionByZero> {
+    if args.b == 0.0 {
+        return Err(DivisionByZero);
+    }
+    Ok(args.a / args.b)
+}
+
+#[tokio::main]
+async fn main() {
+    let mut dispatcher = JsonRpcDispatcher::new();
+    dispatcher.register_method("divide".into(), typed(divide));
+
+    let body = r#"{"jsonrpc":"2.0","id":1,"method":"divide","params":{"a":6,"b":3}}"#;
+    // `None` if there is nothing to send back, as for a notification.
+    let reply = dispatcher.handle_batch(body).await;
+    assert_eq!(reply.as_deref(), Some(r#"{"jsonrpc":"2.0","id":1,"result":2.0}"#));
+}
 ```
+
+Implement `JsonRpcHandler` instead for a method that needs the session or
+takes notifications. Both kinds can be on one dispatcher; see [ADR-006].
+
+[ADR-006]: https://github.com/aussierobots/turul-rpc/blob/main/docs/adr/006-handler-ergonomics.md
 
 ## Runnable examples
 
-Three examples ship with the crate:
+Four examples ship with the crate:
 
 ```bash
 cargo run -p turul-rpc --example simple_calculator      # stdin REPL
+cargo run -p turul-rpc --example handler_styles         # functions and the handler trait
 cargo run -p turul-rpc --example batch_dispatch         # §6 batch demo
 cargo run -p turul-rpc --example in_process_round_trip  # client+server pattern
 ```

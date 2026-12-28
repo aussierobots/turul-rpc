@@ -13,8 +13,7 @@
 //! ```toml
 //! [dependencies]
 //! turul-rpc = "0.2"
-//! async-trait = "0.1"
-//! serde_json = "1"
+//! serde = { version = "1", features = ["derive"] }
 //! thiserror = "2"
 //! tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 //! ```
@@ -22,40 +21,38 @@
 //! ```rust
 //! # #[cfg(feature = "async")]
 //! # mod demo {
-//! use async_trait::async_trait;
-//! use serde_json::{Value, json};
+//! use serde::Deserialize;
 //! use turul_rpc::prelude::*;
 //!
 //! #[derive(thiserror::Error, Debug)]
-//! #[error("unknown method: {0}")]
-//! struct Unknown(String);
+//! #[error("division by zero")]
+//! struct DivisionByZero;
 //!
-//! impl ToJsonRpcError for Unknown {
+//! impl ToJsonRpcError for DivisionByZero {
 //!     fn to_error_object(&self) -> JsonRpcErrorObject {
-//!         JsonRpcErrorObject::method_not_found(&self.0)
+//!         JsonRpcErrorObject::server_error(-32000, "division by zero", None)
 //!     }
 //! }
 //!
-//! struct Ping;
+//! #[derive(Deserialize)]
+//! struct Operands {
+//!     a: f64,
+//!     b: f64,
+//! }
 //!
-//! #[async_trait]
-//! impl JsonRpcHandler for Ping {
-//!     type Error = Unknown;
-//!     async fn handle(&self, method: &str, _: Option<RequestParams>, _: Option<SessionContext>)
-//!         -> Result<Value, Unknown> {
-//!         match method {
-//!             "ping" => Ok(json!("pong")),
-//!             other => Err(Unknown(other.into())),
-//!         }
+//! async fn divide(args: Operands) -> Result<f64, DivisionByZero> {
+//!     if args.b == 0.0 {
+//!         return Err(DivisionByZero);
 //!     }
+//!     Ok(args.a / args.b)
 //! }
 //!
 //! pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
-//!     let mut dispatcher = JsonRpcDispatcher::<Unknown>::new();
-//!     dispatcher.register_method("ping".into(), Ping);
-//!     let body = r#"{"jsonrpc":"2.0","method":"ping","id":1}"#;
+//!     let mut dispatcher = JsonRpcDispatcher::new();
+//!     dispatcher.register_method("divide".into(), typed(divide));
+//!     let body = r#"{"jsonrpc":"2.0","id":1,"method":"divide","params":{"a":6,"b":3}}"#;
 //!     let reply = dispatcher.handle_batch(body).await.ok_or("no reply")?;
-//!     assert_eq!(reply, r#"{"jsonrpc":"2.0","id":1,"result":"pong"}"#);
+//!     assert_eq!(reply, r#"{"jsonrpc":"2.0","id":1,"result":2.0}"#);
 //!     Ok(())
 //! }
 //! # }
@@ -66,11 +63,15 @@
 //! # fn main() {}
 //! ```
 //!
+//! For a method that needs the session or takes notifications, implement
+//! [`JsonRpcHandler`], as the [`prelude`]
+//! shows.
+//!
 //! # Features
 //!
 //! | Feature | Default | Enables |
 //! |---|---|---|
-//! | `async` | yes | `async` module and the dispatcher, handler and session re-exports |
+//! | `async` | yes | `async` module and the dispatcher, handler, session and `typed` re-exports |
 //! | `streams` | no | streaming dispatcher and `JsonRpcFrame` (implies `async`) |
 //!
 //! # Where next
@@ -132,6 +133,10 @@ pub use turul_rpc_jsonrpc::frame::{JsonRpcWireMessage, parse_json_rpc_wire_messa
 
 #[cfg(feature = "async")]
 pub use turul_rpc_server::{JsonRpcDispatcher, JsonRpcHandler, SessionContext};
+
+/// Handlers made from async functions (ADR-006).
+#[cfg(feature = "async")]
+pub use turul_rpc_server::{TypedError, typed};
 
 #[cfg(feature = "streams")]
 pub use turul_rpc_server::streaming::{

@@ -92,6 +92,10 @@ fn malformed_and_oversized_batches_are_answered() {
                 r#"{"jsonrpc":"2.0","id":1,"method":"none"}"#.to_owned(),
                 -32601,
             ),
+            (
+                r#"{"jsonrpc":"2.0","id":1,"method":"lookup"}"#.to_owned(),
+                -32602,
+            ),
         ] {
             let reply = rpc
                 .answer(|| scope.task(), parse_json_rpc_batch(&body))

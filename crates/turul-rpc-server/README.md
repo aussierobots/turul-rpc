@@ -20,6 +20,9 @@ which re-exports this crate's items.
   `handle_batch()` for JSON-RPC 2.0 §6 batch dispatch.
 - `JsonRpcHandler` async trait — your handler returns
   `Result<Value, YourError>`. The dispatcher owns wire-format conversion.
+- `typed(function)` — makes a handler of an async function whose
+  parameters and result are your own `serde` types. `TypedError<E>` is its
+  error type: yours, or that the call did not fit.
 - `ToJsonRpcError` trait — implement on your domain error type to
   control how it maps to a `JsonRpcErrorObject`.
 - `SessionContext` — opaque session info passed through to handlers
