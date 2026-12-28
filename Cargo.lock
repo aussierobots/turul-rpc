@@ -243,6 +243,7 @@ name = "turul-rpc"
 version = "0.2.5"
 dependencies = [
  "async-trait",
+ "futures",
  "serde_json",
  "thiserror",
  "tokio",

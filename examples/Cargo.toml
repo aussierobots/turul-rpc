@@ -17,7 +17,6 @@ tokio = ["turul-rt/tokio"]
 
 [dependencies]
 turul-rpc = { path = "../crates/turul-rpc", features = ["streams"] }
-turul-rpc-jsonrpc = { path = "../crates/turul-rpc-jsonrpc" }
 turul-rt = { path = "../../turul-rt/crates/turul-rt" }
 turul-http = { path = "../../turul-http/crates/turul-http", features = ["hyper"] }
 turul-sse = { path = "../../turul-http/crates/turul-sse", features = ["stream"] }

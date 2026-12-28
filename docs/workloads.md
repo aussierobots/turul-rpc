@@ -39,6 +39,25 @@ are pre-release and not on crates.io, and no `turul-rpc` crate depends on either
 - Do not start a thread for each request. Tasks are cheap; threads are not, and nothing bounds them.
 - Mark a method as computing only if it computes for about a millisecond or more between awaits. Measure first.
 
+## Imports
+
+`turul_rpc::prelude` has the types a handler needs, with the streaming ones under the `streams` feature. Import parsing by
+name, from `turul_rpc::dispatch` or `turul_rpc::batch`.
+
+The preludes of turul-rt and turul-http work beside it. One name is in two of them: turul-http has a `RequestId` of its
+own, for the HTTP request. Import the one you mean by name, or give it a name of its own:
+
+```rust
+use turul_http::prelude::*;
+use turul_rpc::RequestId as RpcRequestId;
+use turul_rpc::prelude::*;
+
+let call = JsonRpcRequest::new_no_params(RpcRequestId::Number(1), "ping".into());
+let accepted: Response<Body> = Response::new(Body::empty());
+assert_eq!(call.method, "ping");
+assert_eq!(accepted.status(), StatusCode::OK);
+```
+
 ## Unary calls
 
 Any executor will do. This one has no runtime at all:
@@ -46,9 +65,7 @@ Any executor will do. This one has no runtime at all:
 ```rust
 use async_trait::async_trait;
 use serde_json::{Value, json};
-use turul_rpc::error::JsonRpcErrorObject;
-use turul_rpc::r#async::ToJsonRpcError;
-use turul_rpc::{JsonRpcDispatcher, JsonRpcHandler, RequestParams, SessionContext};
+use turul_rpc::prelude::*;
 
 #[derive(Debug, thiserror::Error)]
 #[error("`text` is required")]
@@ -122,7 +139,7 @@ status to use.
 `handle_batch` follows the specification's rules on replies and runs the members **one after another**. A batch of ten
 50 ms lookups takes half a second.
 
-To run them at once, parse with `turul_rpc_jsonrpc::batch::parse_json_rpc_batch` and spawn each member, as
+To run them at once, parse with `turul_rpc::batch::parse_json_rpc_batch` and spawn each member, as
 [`Rpc::answer`](../examples/src/lib.rs) does. Two things change when you do:
 
 - **Members no longer run in sequence.** A write and a read of it in one batch may run in either order. Replies still come
@@ -177,7 +194,7 @@ On turul-rt a scope does the dropping:
 ```rust
 use std::sync::Arc;
 use turul_rpc_examples::{Activity, Rpc};
-use turul_rpc_jsonrpc::batch::parse_json_rpc_batch;
+use turul_rpc::batch::parse_json_rpc_batch;
 use turul_rt::prelude::*;
 
 #[turul_rt::main]

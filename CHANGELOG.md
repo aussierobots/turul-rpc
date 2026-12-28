@@ -9,8 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `turul_rpc::prelude` now has everything a handler needs: `ToJsonRpcError`, `JsonRpcErrorObject` and, with the `streams`
+  feature, `JsonRpcFrame`, `StreamingJsonRpcDispatcher` and `StreamingJsonRpcHandler`. These are also reachable through
+  the prelude of the `turul-mcp-json-rpc-server` shim (ADR-003).
+- `turul_rpc::batch`, the batch parser, from the facade. The shim does not re-export it.
+- CI for the workspace, and for the facade under each feature set.
 - [Workload guide](docs/workloads.md), linked from the README, and `examples/`: a separate, unpublished workspace that
-  runs `turul-rpc` on turul-rt and over turul-http. No published crate changes.
+  runs `turul-rpc` on turul-rt and over turul-http.
 - CI that tests `examples/` on the native and Tokio backends against pinned turul-rt and turul-http revisions.
 - [ADR-005](docs/adr/005-bounded-concurrent-batch.md), a proposal for bounded concurrent batch dispatch. Not implemented.
 

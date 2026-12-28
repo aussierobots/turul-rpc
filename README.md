@@ -72,9 +72,7 @@ the spec requires. See
 Define a handler — it returns your own error type, never a `JsonRpcError`:
 
 ```rust
-use turul_rpc::{JsonRpcDispatcher, JsonRpcHandler, RequestParams, SessionContext};
-use turul_rpc::error::JsonRpcErrorObject;
-use turul_rpc::r#async::ToJsonRpcError;
+use turul_rpc::prelude::*;
 use async_trait::async_trait;
 use serde_json::{json, Value};
 
@@ -185,6 +183,11 @@ handlers that compute. It also shows framework authors how to classify operation
 [turul-rt](https://github.com/aussierobots/turul-rt), an async runtime, and
 [turul-http](https://github.com/aussierobots/turul-http), an HTTP server and client. Both are optional: no `turul-rpc`
 crate depends on a runtime or a transport.
+
+## Imports
+
+`use turul_rpc::prelude::*;` brings in what a handler needs, and the streaming types when the `streams` feature is on.
+Parsing is imported by name: `turul_rpc::dispatch` for one message, `turul_rpc::batch` for a body that may be a batch.
 
 ## Ecosystem
 

@@ -891,7 +891,6 @@ dependencies = [
  "thiserror",
  "turul-http",
  "turul-rpc",
- "turul-rpc-jsonrpc",
  "turul-rt",
  "turul-sse",
 ]

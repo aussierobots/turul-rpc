@@ -10,9 +10,9 @@ use http_body::Body as _;
 use serde_json::{Value, json};
 use turul_http::hyper::{Client, Server};
 use turul_http::prelude::*;
+use turul_rpc::batch::{BatchOrSingle, parse_json_rpc_batch};
 use turul_rpc::{JsonRpcMessage, JsonRpcRequest};
 use turul_rpc_examples::{Activity, Rpc};
-use turul_rpc_jsonrpc::batch::{BatchOrSingle, parse_json_rpc_batch};
 use turul_rt::prelude::*;
 use turul_sse::{Decoder, Event, EventStream, Item, StreamConfig};
 

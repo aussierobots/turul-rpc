@@ -28,9 +28,7 @@ entirely. `turul-rpc` keeps a hard line between the two:
 ## Quick start
 
 ```rust,no_run
-use turul_rpc::{JsonRpcDispatcher, JsonRpcHandler, RequestParams, SessionContext};
-use turul_rpc::error::JsonRpcErrorObject;
-use turul_rpc::r#async::ToJsonRpcError;
+use turul_rpc::prelude::*;
 use async_trait::async_trait;
 use serde_json::{json, Value};
 

@@ -192,3 +192,12 @@ import `turul-rpc` directly — that's the whole point of the migration.
 ## Revision log
 
 - 2026-05-10: Initial proposal accepted.
+- 2026-12-28: Additive items reviewed. `turul_rpc::prelude` gains
+  `ToJsonRpcError`, `JsonRpcErrorObject` and, under `streams`,
+  `JsonRpcFrame`, `StreamingJsonRpcDispatcher` and
+  `StreamingJsonRpcHandler`. The shim re-exports `prelude`, so they appear
+  there once it builds against that release, and the framework CHANGELOG has
+  to list them. Each is already public in the shim at another path, with the
+  same type. The facade gains `turul_rpc::batch`, the path this ADR already
+  named but which did not exist. The shim's re-exports are written out one
+  by one, so `batch` does not appear there.
