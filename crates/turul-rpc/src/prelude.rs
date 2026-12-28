@@ -41,9 +41,10 @@
 //!     dispatcher.register_method("ping".into(), Ping);
 //!     dispatcher
 //! }
+//! # pub fn check() { assert_eq!(dispatcher().registered_methods(), ["ping"]) }
 //! # }
 //! # #[cfg(feature = "async")]
-//! # assert_eq!(demo::dispatcher().registered_methods(), ["ping"]);
+//! # demo::check();
 //! ```
 //!
 //! The handler and dispatcher types need the `async` feature, which is on by default, and the streaming ones need
