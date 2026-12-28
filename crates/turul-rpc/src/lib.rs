@@ -24,9 +24,7 @@
 //! # mod demo {
 //! use async_trait::async_trait;
 //! use serde_json::{Value, json};
-//! use turul_rpc::error::JsonRpcErrorObject;
-//! use turul_rpc::r#async::ToJsonRpcError;
-//! use turul_rpc::{JsonRpcDispatcher, JsonRpcHandler, RequestParams, SessionContext};
+//! use turul_rpc::prelude::*;
 //!
 //! #[derive(thiserror::Error, Debug)]
 //! #[error("unknown method: {0}")]
@@ -91,6 +89,10 @@
 // paths so the compatibility shim can re-export this crate without API drift.
 pub use turul_rpc_core::{error, error_codes, notification, request, response, types};
 pub use turul_rpc_jsonrpc::dispatch;
+
+/// Parsing a body that may be a batch (JSON-RPC 2.0 §6), for callers that dispatch its members themselves. Not
+/// re-exported by the compatibility shim (ADR-003).
+pub use turul_rpc_jsonrpc::batch;
 
 /// Async dispatcher and handler trait. Mirrors the original `r#async`
 /// module from `turul-mcp-json-rpc-server`.

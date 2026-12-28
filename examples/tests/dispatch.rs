@@ -6,9 +6,9 @@ use std::time::Instant;
 
 use async_trait::async_trait;
 use serde_json::{Value, json};
-use turul_rpc::{JsonRpcDispatcher, JsonRpcHandler, RequestParams, SessionContext};
+use turul_rpc::batch::parse_json_rpc_batch;
+use turul_rpc::prelude::*;
 use turul_rpc_examples::{Activity, AppError, MAX_BATCH, Rpc, yield_now};
-use turul_rpc_jsonrpc::batch::parse_json_rpc_batch;
 use turul_rt::TaskClass;
 use turul_rt::prelude::*;
 

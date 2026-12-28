@@ -117,7 +117,7 @@ reach it; run this after changing it or `docs/workloads.md`, whose snippets it t
 (cd examples && cargo test --features tokio)
 ```
 
-CI (`.github/workflows/examples.yml`) runs it against `ci/turul-http.rev` and the turul-rt revision that one names, with
+CI: `crates.yml` tests the workspace, and the facade under each feature set. `examples.yml` runs `examples/` against `ci/turul-http.rev` and the turul-rt revision that one names, with
 `--locked`: a version bump here has to refresh `examples/Cargo.lock` too. Never run `cargo fmt --all` in `examples/`; it
 reaches the sibling repositories.
 

@@ -2,9 +2,10 @@
 
 use futures::StreamExt;
 use serde_json::{Value, json};
-use turul_rpc::{JsonRpcMessage, JsonRpcRequest, RequestId};
+use turul_rpc::JsonRpcMessage;
+use turul_rpc::batch::parse_json_rpc_batch;
+use turul_rpc::prelude::*;
 use turul_rpc_examples::{Activity, Rpc};
-use turul_rpc_jsonrpc::batch::parse_json_rpc_batch;
 use turul_rt::TaskClass;
 use turul_rt::prelude::*;
 
