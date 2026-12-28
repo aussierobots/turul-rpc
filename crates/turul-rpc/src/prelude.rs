@@ -1,5 +1,5 @@
 //! What a handler needs, in one import: the traits and types to write one, to report its errors and to dispatch to it.
-//! For most methods an async function and [`typed`](crate::typed) are enough. This one implements the trait:
+//! For most methods an async function and [`typed`] are enough. This one implements the trait:
 //!
 //! ```rust
 //! # #[cfg(feature = "async")]

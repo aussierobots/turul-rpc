@@ -64,7 +64,7 @@
 //! ```
 //!
 //! For a method that needs the session or takes notifications, implement
-//! [`JsonRpcHandler`](turul_rpc_server::JsonRpcHandler), as the [`prelude`]
+//! [`JsonRpcHandler`], as the [`prelude`]
 //! shows.
 //!
 //! # Features
