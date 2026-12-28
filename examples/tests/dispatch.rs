@@ -9,8 +9,8 @@ use serde_json::{Value, json};
 use turul_rpc::batch::parse_json_rpc_batch;
 use turul_rpc::prelude::*;
 use turul_rpc_examples::{Activity, AppError, MAX_BATCH, Rpc, yield_now};
-use turul_rt::TaskClass;
 use turul_rt::prelude::*;
+use turul_rt::{SpawnBlockingError, TaskClass};
 
 /// `handle_batch` waits for each member before it starts the next.
 #[test]
@@ -115,6 +115,52 @@ fn backends() -> Vec<&'static str> {
     }
 }
 
+const LIMIT: Duration = Duration::from_secs(10);
+
+/// Fails instead of waiting for ever. What `test` holds, such as a sender a blocked thread waits on, is dropped then.
+async fn within(limit: Duration, test: impl Future<Output = ()>) {
+    let finished = RuntimeHandle::current().timeout(limit, test).await;
+    assert!(finished.is_ok(), "not finished after {limit:?}");
+}
+
+/// The deadline holds against a loop that never stops yielding.
+#[test]
+#[should_panic(expected = "not finished")]
+fn a_loop_that_never_ends_is_cut_short() {
+    let runtime = Runtime::builder().build().expect("a runtime");
+    runtime.block_on(within(Duration::from_millis(50), async {
+        loop {
+            yield_now().await;
+        }
+    }));
+}
+
+/// Only a full pool is "busy": the others do not pass by trying again.
+#[test]
+fn each_refusal_of_a_blocking_call_has_its_own_answer() {
+    let no_thread = std::io::Error::other("the system's own words");
+    for (refused, code, message) in [
+        (
+            SpawnBlockingError::Full { max: 1 },
+            -32001,
+            "busy, try again",
+        ),
+        (
+            SpawnBlockingError::Unsupported,
+            -32002,
+            "not available on this server",
+        ),
+        (
+            SpawnBlockingError::NoThread(no_thread),
+            INTERNAL_ERROR,
+            "Internal error",
+        ),
+    ] {
+        let answer = AppError::from(refused).to_error_object();
+        assert_eq!((answer.code, answer.message.as_str()), (code, message));
+    }
+}
+
 /// One thread for blocking calls, held by the test, and room for one call to wait.
 #[test]
 fn blocking_calls_are_bounded_and_belong_to_their_request() {
@@ -125,7 +171,7 @@ fn blocking_calls_are_bounded_and_belong_to_their_request() {
             .max_waiting_blocking_jobs(1)
             .build()
             .expect("a runtime");
-        runtime.block_on(async {
+        runtime.block_on(within(LIMIT, async {
             let handle = RuntimeHandle::current();
             let activity = Arc::<Activity>::default();
             let rpc = Rpc::new(&activity);
@@ -165,7 +211,7 @@ fn blocking_calls_are_bounded_and_belong_to_their_request() {
             assert_eq!((busy.count(), done.count()), (1, 1), "{replies:?}");
             assert_eq!(activity.blocked(), 1);
             holder.await.expect("it ended");
-        });
+        }));
     }
 }
 
@@ -178,7 +224,7 @@ fn a_cancelled_call_that_waits_for_a_thread_never_runs() {
             .max_blocking_threads(1)
             .build()
             .expect("a runtime");
-        runtime.block_on(async {
+        runtime.block_on(within(LIMIT, async {
             let handle = RuntimeHandle::current();
             let activity = Arc::<Activity>::default();
             let rpc = Rpc::new(&activity);
@@ -204,6 +250,6 @@ fn a_cancelled_call_that_waits_for_a_thread_never_runs() {
             let last = handle.spawn_blocking(|| ()).expect("a thread");
             last.await.expect("it ran");
             assert_eq!(activity.blocked(), 0);
-        });
+        }));
     }
 }

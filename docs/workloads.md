@@ -289,8 +289,10 @@ says nothing about threads. The scope ends with the call, and the call with its 
 
 - **Both limits are there without being set**: 64 threads and 256 waiting jobs, which turul-rt calls provisional and has not
   measured. Set your own when you know what the driver or the database behind it can take.
-- **Beyond them a job is refused at once.** Answer with a server error the client can retry, as `record` does with
-  `-32001`. In a batch, each member is refused or served by itself.
+- **Beyond them a job is refused at once** with `SpawnBlockingError::Full`. Answer with a server error the client can
+  retry. In a batch, each member is refused or served by itself.
+- **The other refusals are not "busy".** `Unsupported` means that the backend has no such threads and never will, as on
+  WebAssembly. `NoThread` means that the system would not start one. `record` answers `-32001`, `-32002` and `-32603`.
 - Do not start a thread for each request, and do not use compute workers for blocking calls: a few slow calls would hold
   them all.
 - Do not reach for `TaskClass::Blocking`. A task of that class runs with the rest. The method stays `User`: it only waits.

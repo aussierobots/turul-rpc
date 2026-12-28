@@ -83,11 +83,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Cancellation: each request a client may cancel has a child scope, found by its id.
     let child = scope.handle().child();
     let call = rpc.start(child.task(), request(4, "wait", json!({})));
-    while activity.running() == 0 {
-        runtime
-            .sleep_until(runtime.now() + Duration::from_millis(1))
-            .await;
-    }
+    let started = async {
+        while activity.running() == 0 {
+            runtime
+                .sleep_until(runtime.now() + Duration::from_millis(1))
+                .await;
+        }
+    };
+    runtime.timeout(Duration::from_secs(5), started).await?;
     child.cancel();
     let reply = serde_json::to_value(call.response().await)?;
     println!("cancelled: {reply}, {} running", activity.running());

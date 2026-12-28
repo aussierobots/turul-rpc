@@ -16,7 +16,7 @@ use turul_rpc::JsonRpcMessage;
 use turul_rpc::batch::BatchOrSingle;
 use turul_rpc::prelude::*;
 use turul_rt::prelude::*;
-use turul_rt::{TaskBuilder, TaskClass};
+use turul_rt::{SpawnBlockingError, TaskBuilder, TaskClass};
 
 #[cfg(doctest)]
 #[doc = include_str!("../../docs/workloads.md")]
@@ -34,6 +34,10 @@ pub enum AppError {
     MethodNotFound(String),
     #[error("busy, try again")]
     Busy,
+    #[error("not available on this server")]
+    Unavailable,
+    #[error("a blocking call could not be started")]
+    NotStarted(#[source] SpawnBlockingError),
     #[error("the driver failed")]
     Driver,
 }
@@ -44,7 +48,21 @@ impl ToJsonRpcError for AppError {
             Self::InvalidParams(message) => JsonRpcErrorObject::invalid_params(message),
             Self::MethodNotFound(method) => JsonRpcErrorObject::method_not_found(method),
             Self::Busy => JsonRpcErrorObject::server_error(-32001, &self.to_string(), None),
-            Self::Driver => JsonRpcErrorObject::internal_error(None),
+            Self::Unavailable => JsonRpcErrorObject::server_error(-32002, &self.to_string(), None),
+            Self::NotStarted(_) | Self::Driver => JsonRpcErrorObject::internal_error(None),
+        }
+    }
+}
+
+impl From<SpawnBlockingError> for AppError {
+    fn from(refused: SpawnBlockingError) -> Self {
+        match refused {
+            // The only one that a client can expect to pass.
+            SpawnBlockingError::Full { .. } => Self::Busy,
+            // This backend never will, so trying again is no use.
+            SpawnBlockingError::Unsupported => Self::Unavailable,
+            // The system has no thread to give. That is the server's to look into.
+            refused => Self::NotStarted(refused),
         }
     }
 }
@@ -123,7 +141,7 @@ async fn record(activity: Arc<Activity>, Key { key }: Key) -> Result<Value, AppE
         key * 10
     });
     let value = job
-        .map_err(|_| AppError::Busy)?
+        .map_err(AppError::from)?
         .await
         .map_err(|_| AppError::Driver)?;
     Ok(json!({ "key": key, "value": value }))
