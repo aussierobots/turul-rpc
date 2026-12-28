@@ -22,8 +22,8 @@ use turul_rt::{SpawnBlockingError, TaskBuilder, TaskClass};
 #[doc = include_str!("../../docs/workloads.md")]
 struct Guide;
 
-/// Members of a batch that [`Rpc::answer`] accepts. They run at once, so a batch is a way to ask for a lot of work in
-/// one message; `turul-rpc` itself sets no limit.
+/// Members of a batch that [`Rpc::answer`] accepts. This limits the size of one batch, not how many calls run: every
+/// member of an accepted batch starts at once, and several batches add up. `turul-rpc` itself sets neither limit.
 pub const MAX_BATCH: usize = 32;
 
 #[derive(Debug, thiserror::Error)]

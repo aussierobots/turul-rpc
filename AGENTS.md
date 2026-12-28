@@ -288,7 +288,7 @@ documented in framework ADR-025.
 | [002](docs/adr/002-json-rpc-2-compliance.md) | JSON-RPC 2.0 with documented strict-id posture; batch implemented. |
 | [003](docs/adr/003-compatibility-with-turul-mcp-json-rpc-server.md) | Shim contract: type identity, no removals/signature changes; additions reviewed and listed. |
 | [004](docs/adr/004-non-goals-for-v0-1.md) | What v0.1 explicitly does NOT do. |
-| [005](docs/adr/005-bounded-concurrent-batch.md) | **Proposed**: opt-in bounded concurrent batch. Not built. |
+| [005](docs/adr/005-bounded-concurrent-batch.md) | `handle_batch` is sequential; concurrency, limits, classification and cancellation belong to the calling framework. |
 | [006](docs/adr/006-handler-ergonomics.md) | `typed(function)` makes handlers of async functions; macros deferred; scheduling stays with frameworks. |
 
 ## Generally Safe Dev Commands

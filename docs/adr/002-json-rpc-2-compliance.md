@@ -32,7 +32,8 @@ The JSON-RPC 2.0 spec retains batch processing
   body** (transport returns 204 / closes the stream — caller's choice).
 - Response array order is **not required** to match request order, per
   spec. This implementation preserves request order for ergonomics; tests
-  do not assert order to keep room for future concurrent dispatch.
+  do not assert order, as the spec leaves it open. `handle_batch` runs
+  members one after another (ADR-005).
 
 Public API:
 
@@ -181,3 +182,5 @@ remains spec-complete on its own.
 - 2026-12-28: Corrected the notification text: errors were never logged via
   `tracing`, which is not a dependency. Added the test it names. Concurrent
   batch dispatch is proposed separately in ADR-005.
+- 2026-12-29: ADR-005 is accepted: `handle_batch` stays sequential, and
+  concurrent dispatch belongs to the calling framework.
