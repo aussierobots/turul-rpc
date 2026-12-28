@@ -8,6 +8,7 @@ use async_trait::async_trait;
 use serde_json::{Value, json};
 use turul_rpc::{JsonRpcDispatcher, JsonRpcHandler, RequestParams, SessionContext};
 use turul_rpc_examples::{Activity, AppError, MAX_BATCH, Rpc, yield_now};
+use turul_rpc_jsonrpc::batch::parse_json_rpc_batch;
 use turul_rt::TaskClass;
 use turul_rt::prelude::*;
 
@@ -68,7 +69,9 @@ fn a_compute_worker_leaves_the_others_free() {
         });
         let rpc = Rpc::new(&Arc::<Activity>::default());
         let body = r#"{"jsonrpc":"2.0","id":1,"method":"lookup","params":{"key":1}}"#;
-        rpc.answer(|| scope.task(), body).await.expect("a reply");
+        rpc.answer(|| scope.task(), parse_json_rpc_batch(body))
+            .await
+            .expect("a reply");
         served.store(true, Ordering::SeqCst);
         assert!(computing.await.expect("it ran"), "the call was held up");
     });
@@ -90,7 +93,10 @@ fn malformed_and_oversized_batches_are_answered() {
                 -32601,
             ),
         ] {
-            let reply = rpc.answer(|| scope.task(), &body).await.expect("a reply");
+            let reply = rpc
+                .answer(|| scope.task(), parse_json_rpc_batch(&body))
+                .await
+                .expect("a reply");
             let reply: Value = serde_json::from_str(&reply).expect("JSON");
             assert_eq!(reply["error"]["code"], code);
         }

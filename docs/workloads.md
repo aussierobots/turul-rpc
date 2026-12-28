@@ -177,6 +177,7 @@ On turul-rt a scope does the dropping:
 ```rust
 use std::sync::Arc;
 use turul_rpc_examples::{Activity, Rpc};
+use turul_rpc_jsonrpc::batch::parse_json_rpc_batch;
 use turul_rt::prelude::*;
 
 #[turul_rt::main]
@@ -186,7 +187,7 @@ async fn main() {
 
     let body = r#"{"jsonrpc":"2.0","id":7,"method":"wait"}"#;
     scope.cancel(); // the client left, or asked for it
-    let reply = rpc.answer(|| scope.task(), body).await;
+    let reply = rpc.answer(|| scope.task(), parse_json_rpc_batch(body)).await;
     assert!(reply.unwrap().contains("cancelled"));
 }
 ```
@@ -316,6 +317,9 @@ caller's task, so it can have only one.
 | Not JSON, or not JSON-RPC | `200` with a JSON-RPC error |
 | Over 1 MiB (the example's own limit) | `413` |
 | A stream over `max_streams`, if you set one | `503`, before the handler runs |
+
+It parses the body once with `parse_json_rpc_batch` and decides from the result: stream, answer, or refuse. Do not call
+`handle_batch` after looking at a message yourself; it takes the raw body and would parse it again.
 
 Its calls run on the request's scope, `cx.task()`, so a client that leaves cancels them. The example has no
 authentication, sessions or TLS. It is a starting point for an application, not an implementation of the MCP or A2A

@@ -18,7 +18,7 @@ use turul_rpc::{
     JsonRpcResponse, RequestId, RequestParams, SessionContext, StreamingJsonRpcDispatcher,
     StreamingJsonRpcHandler,
 };
-use turul_rpc_jsonrpc::batch::{BatchOrSingle, parse_json_rpc_batch};
+use turul_rpc_jsonrpc::batch::BatchOrSingle;
 use turul_rt::prelude::*;
 use turul_rt::{TaskBuilder, TaskClass};
 
@@ -334,18 +334,18 @@ impl Rpc {
         }
     }
 
-    /// Answers a body holding one message or a batch, running a batch's members at once. `None` means there is nothing
+    /// Answers a parsed body, one message or a batch, running a batch's members at once. `None` means there is nothing
     /// to send back. Every call is spawned with `task`, so its owner cancels them all.
     pub async fn answer<'a>(
         self: &Arc<Self>,
         task: impl Fn() -> TaskBuilder<'a>,
-        body: &str,
+        body: BatchOrSingle,
     ) -> Option<String> {
         let start = |message| match message {
             Ok(message) => Started::Call(self.start(task(), message)),
             Err(error) => Started::Malformed(error),
         };
-        match parse_json_rpc_batch(body) {
+        match body {
             BatchOrSingle::Single(message) => {
                 let response = start(message).response().await?;
                 serde_json::to_string(&response).ok()

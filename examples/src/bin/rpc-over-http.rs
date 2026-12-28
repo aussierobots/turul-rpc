@@ -10,9 +10,9 @@ use http_body::Body as _;
 use serde_json::{Value, json};
 use turul_http::hyper::{Client, Server};
 use turul_http::prelude::*;
-use turul_rpc::JsonRpcMessage;
-use turul_rpc::dispatch::parse_json_rpc_message;
+use turul_rpc::{JsonRpcMessage, JsonRpcRequest};
 use turul_rpc_examples::{Activity, Rpc};
+use turul_rpc_jsonrpc::batch::{BatchOrSingle, parse_json_rpc_batch};
 use turul_rt::prelude::*;
 use turul_sse::{Decoder, Event, EventStream, Item, StreamConfig};
 
@@ -33,34 +33,40 @@ async fn serve(rpc: Arc<Rpc>, request: Request<Body>, cx: HttpRequestContext) ->
     // Bytes that are not UTF-8 are not JSON either, so the parser answers them.
     let body = String::from_utf8_lossy(&body);
 
-    if let Ok(JsonRpcMessage::Request(request)) = parse_json_rpc_message(&body)
-        && rpc.streams(&request.method)
-    {
-        // Asked before the handler does anything.
-        if cx.reserve_stream().is_err() {
-            return status(StatusCode::SERVICE_UNAVAILABLE);
+    // Parsed once: what the message is decides how it is answered.
+    match parse_json_rpc_batch(&body) {
+        BatchOrSingle::Single(Ok(JsonRpcMessage::Request(request)))
+            if rpc.streams(&request.method) =>
+        {
+            stream(rpc, request, &cx)
         }
-        let (events, body) = EventStream::channel(StreamConfig::default(), cx.shutdown());
-        // The request owns this task. When the client leaves, the task and the handler's stream are dropped.
-        cx.spawn(async move {
-            let mut frames = rpc.stream(request).await;
-            while let Some(frame) = frames.next().await {
-                let event = Event {
-                    data: frame.to_json().to_string(),
-                    ..Event::default()
-                };
-                if events.send(&event).await.is_err() {
-                    return;
-                }
-            }
-        });
-        return typed(body, "text/event-stream");
+        body => match rpc.answer(|| cx.task(), body).await {
+            Some(reply) => typed(Body::from(reply), "application/json"),
+            None => status(StatusCode::ACCEPTED),
+        },
     }
+}
 
-    match rpc.answer(|| cx.task(), &body).await {
-        Some(reply) => typed(Body::from(reply), "application/json"),
-        None => status(StatusCode::ACCEPTED),
+fn stream(rpc: Arc<Rpc>, request: JsonRpcRequest, cx: &HttpRequestContext) -> Response<Body> {
+    // Asked before the handler does anything.
+    if cx.reserve_stream().is_err() {
+        return status(StatusCode::SERVICE_UNAVAILABLE);
     }
+    let (events, body) = EventStream::channel(StreamConfig::default(), cx.shutdown());
+    // The request owns this task. When the client leaves, the task and the handler's stream are dropped.
+    cx.spawn(async move {
+        let mut frames = rpc.stream(request).await;
+        while let Some(frame) = frames.next().await {
+            let event = Event {
+                data: frame.to_json().to_string(),
+                ..Event::default()
+            };
+            if events.send(&event).await.is_err() {
+                return;
+            }
+        }
+    });
+    typed(body, "text/event-stream")
 }
 
 fn status(code: StatusCode) -> Response<Body> {

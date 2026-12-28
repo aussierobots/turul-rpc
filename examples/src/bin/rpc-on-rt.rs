@@ -4,6 +4,7 @@ use futures::StreamExt;
 use serde_json::{Value, json};
 use turul_rpc::{JsonRpcMessage, JsonRpcRequest, RequestId};
 use turul_rpc_examples::{Activity, Rpc};
+use turul_rpc_jsonrpc::batch::parse_json_rpc_batch;
 use turul_rt::TaskClass;
 use turul_rt::prelude::*;
 
@@ -45,7 +46,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Notification: handled, and nothing comes back.
     let body = r#"{"jsonrpc":"2.0","method":"log","params":{"line":"hello"}}"#;
-    assert_eq!(rpc.answer(|| scope.task(), body).await, None);
+    assert_eq!(
+        rpc.answer(|| scope.task(), parse_json_rpc_batch(body))
+            .await,
+        None
+    );
     println!("notification: {} logged, no reply", activity.logged());
     assert_eq!(activity.logged(), 1);
 
@@ -55,7 +60,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         {"jsonrpc":"2.0","id":2,"method":"lookup","params":{"key":2}},
         {"jsonrpc":"2.0","method":"log"}
     ]"#;
-    let reply = rpc.answer(|| scope.task(), body).await.ok_or("no reply")?;
+    let reply = rpc
+        .answer(|| scope.task(), parse_json_rpc_batch(body))
+        .await
+        .ok_or("no reply")?;
     let peak = activity.take_peak();
     println!("batch: {peak} lookups at once, {reply}");
     assert_eq!(peak, 2);
