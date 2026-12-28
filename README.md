@@ -206,6 +206,7 @@ See [`docs/adr/`](docs/adr/) for the ADRs that govern this workspace:
 - [ADR-003 — Compatibility with turul-mcp-json-rpc-server](docs/adr/003-compatibility-with-turul-mcp-json-rpc-server.md)
 - [ADR-004 — Non-goals for v0.1](docs/adr/004-non-goals-for-v0-1.md)
 - [ADR-005 — Bounded concurrent batch dispatch](docs/adr/005-bounded-concurrent-batch.md) (proposed, not built)
+- [ADR-006 — Less to write for a first handler](docs/adr/006-handler-ergonomics.md) (proposed)
 
 ## License
 

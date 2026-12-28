@@ -244,6 +244,7 @@ version = "0.2.5"
 dependencies = [
  "async-trait",
  "futures",
+ "serde",
  "serde_json",
  "thiserror",
  "tokio",

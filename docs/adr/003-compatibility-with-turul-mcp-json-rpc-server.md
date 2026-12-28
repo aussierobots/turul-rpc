@@ -201,3 +201,5 @@ import `turul-rpc` directly — that's the whole point of the migration.
   same type. The facade gains `turul_rpc::batch`, the path this ADR already
   named but which did not exist. The shim's re-exports are written out one
   by one, so `batch` does not appear there.
+- 2026-12-28: `SessionContext::new` added. It is a method of a re-exported
+  type, so the shim shows it and the framework CHANGELOG has to list it.

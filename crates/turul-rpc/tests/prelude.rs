@@ -96,13 +96,7 @@ mod handlers {
         async fn a_streaming_handler_needs_only_the_prelude() {
             let mut dispatcher = StreamingJsonRpcDispatcher::new();
             dispatcher.register_streaming_method("once".into(), Once);
-            let session = SessionContext {
-                session_id: String::new(),
-                metadata: Default::default(),
-                broadcaster: None,
-                timestamp: 0,
-                extensions: Default::default(),
-            };
+            let session = SessionContext::new("");
             let request = JsonRpcRequest::new_no_params(1.into(), "once".into());
             let frames: Vec<_> = dispatcher
                 .handle_request_streaming(request, session)

@@ -27,3 +27,8 @@ futures = { workspace = true, optional = true }
 [dev-dependencies]
 tokio = { workspace = true }
 thiserror.workspace = true
+
+# For the crate documentation's example. Tokio does not build with this feature for WebAssembly, where CI compiles the
+# tests.
+[target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread"] }
