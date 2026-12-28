@@ -324,7 +324,7 @@ How that could look in each protocol. Neither framework does this yet:
 
 | Class | MCP | A2A |
 |---|---|---|
-| `Control` | `ping`, `notifications/cancelled` | `CancelTask`, `GetTask` |
+| `Control` | `notifications/cancelled`; also `ping` up to MCP 2025-11-25, as 2026-07-28 removed it | `CancelTask`, `GetTask` |
 | From the registration | `tools/call`, by the tool's name | `SendMessage`, by the agent or skill it reaches |
 | `User` | everything else | everything else |
 
