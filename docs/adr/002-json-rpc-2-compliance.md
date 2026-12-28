@@ -121,9 +121,9 @@ simpler and needs no parallel codec type.
 Notifications (request without `id`) MUST NOT produce a response.
 
 - `JsonRpcDispatcher::handle_notification()` returns `Result<(), E>`.
-- Errors from notification handlers are **swallowed** at the dispatcher
-  boundary (logged via `tracing` if available; never serialized to the
-  wire). A test asserts that a notification dispatched through
+- `handle_batch` **discards** errors from notification handlers: they are
+  neither logged nor serialized to the wire. A caller that wants them uses
+  `handle_notification()`. A test asserts that a notification dispatched through
   `handle_batch` produces no response body even when the handler errors.
 
 ### Version strictness
@@ -178,3 +178,6 @@ remains spec-complete on its own.
   `WireRequestId` approach this ADR originally proposed because the
   shim-preservation constraint (ADR-003) is retired. Test renamed
   `rejects_null_id_per_strict_posture` → `accepts_null_id`.
+- 2026-12-28: Corrected the notification text: errors were never logged via
+  `tracing`, which is not a dependency. Added the test it names. Concurrent
+  batch dispatch is proposed separately in ADR-005.

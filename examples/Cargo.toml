@@ -1,0 +1,28 @@
+# Applications of turul-rpc on turul-rt and turul-http. A workspace of its own, so that no published crate, nor its
+# lock file, names a runtime or a transport. It needs both repositories cloned beside this one; see README.md.
+[workspace]
+
+[package]
+name = "turul-rpc-examples"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.94"
+license = "MIT OR Apache-2.0"
+description = "turul-rpc served on turul-rt, in process and over turul-http"
+publish = false
+
+[features]
+# Builds the Tokio backend in as well. TURUL_BACKEND=tokio then chooses it.
+tokio = ["turul-rt/tokio"]
+
+[dependencies]
+turul-rpc = { path = "../crates/turul-rpc", features = ["streams"] }
+turul-rpc-jsonrpc = { path = "../crates/turul-rpc-jsonrpc" }
+turul-rt = { path = "../../turul-rt/crates/turul-rt" }
+turul-http = { path = "../../turul-http/crates/turul-http", features = ["hyper"] }
+turul-sse = { path = "../../turul-http/crates/turul-sse", features = ["stream"] }
+async-trait = "0.1"
+futures = "0.3"
+http-body = "1"
+serde_json = "1"
+thiserror = "2"

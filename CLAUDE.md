@@ -110,6 +110,17 @@ cargo run -p turul-rpc --example simple_calculator    # stdin JSON-RPC
 cargo run -p turul-rpc --example batch_dispatch       # §6 batch demo
 ```
 
+`examples/` is a workspace of its own that needs `../turul-rt` and `../turul-http`. The root workspace's commands do not
+reach it; run this after changing it or `docs/workloads.md`, whose snippets it tests:
+
+```bash
+(cd examples && cargo test --features tokio)
+```
+
+CI (`.github/workflows/examples.yml`) runs it against `ci/turul-http.rev` and the turul-rt revision that one names, with
+`--locked`: a version bump here has to refresh `examples/Cargo.lock` too. Never run `cargo fmt --all` in `examples/`; it
+reaches the sibling repositories.
+
 ### Compliance / batch tests
 
 - `crates/turul-rpc-jsonrpc/tests/spec_conformance.rs` — 29 tests covering
@@ -276,6 +287,7 @@ documented in framework ADR-025.
 | [002](docs/adr/002-json-rpc-2-compliance.md) | JSON-RPC 2.0 with documented strict-id posture; batch implemented. |
 | [003](docs/adr/003-compatibility-with-turul-mcp-json-rpc-server.md) | Shim contract: type identity, no removals/signature changes; additions reviewed and listed. |
 | [004](docs/adr/004-non-goals-for-v0-1.md) | What v0.1 explicitly does NOT do. |
+| [005](docs/adr/005-bounded-concurrent-batch.md) | **Proposed**: opt-in bounded concurrent batch. Not built. |
 
 ## Generally Safe Dev Commands
 

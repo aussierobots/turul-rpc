@@ -176,6 +176,16 @@ let body: Option<String> = ok.to_json_string();
 (Use `parse_json_rpc_message` instead of `parse_json_rpc_wire_message` when you
 only ever receive requests/notifications — a server that never reads responses.)
 
+## Workloads
+
+The [workload guide](docs/workloads.md) covers concurrent calls, notifications, batches, streams, cancellation and
+handlers that compute. It also shows framework authors how to classify operations at dispatch.
+
+[`examples/`](examples/README.md) has runnable applications on
+[turul-rt](https://github.com/aussierobots/turul-rt), an async runtime, and
+[turul-http](https://github.com/aussierobots/turul-http), an HTTP server and client. Both are optional: no `turul-rpc`
+crate depends on a runtime or a transport.
+
 ## Ecosystem
 
 `turul-rpc` is the JSON-RPC layer beneath
@@ -186,12 +196,13 @@ depend on `turul-rpc` directly ([ADR-003](docs/adr/003-compatibility-with-turul-
 
 ## Architecture decisions
 
-See [`docs/adr/`](docs/adr/) for the four ADRs that govern this workspace:
+See [`docs/adr/`](docs/adr/) for the ADRs that govern this workspace:
 
 - [ADR-001 — Crate boundaries](docs/adr/001-crate-boundaries.md)
 - [ADR-002 — JSON-RPC 2.0 compliance](docs/adr/002-json-rpc-2-compliance.md)
 - [ADR-003 — Compatibility with turul-mcp-json-rpc-server](docs/adr/003-compatibility-with-turul-mcp-json-rpc-server.md)
 - [ADR-004 — Non-goals for v0.1](docs/adr/004-non-goals-for-v0-1.md)
+- [ADR-005 — Bounded concurrent batch dispatch](docs/adr/005-bounded-concurrent-batch.md) (proposed, not built)
 
 ## License
 
