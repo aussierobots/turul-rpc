@@ -106,3 +106,104 @@ fn malformed_and_oversized_batches_are_answered() {
         }
     });
 }
+
+fn backends() -> Vec<&'static str> {
+    if cfg!(feature = "tokio") {
+        vec!["native", "tokio"]
+    } else {
+        vec!["native"]
+    }
+}
+
+/// One thread for blocking calls, held by the test, and room for one call to wait.
+#[test]
+fn blocking_calls_are_bounded_and_belong_to_their_request() {
+    for backend in backends() {
+        let runtime = Runtime::builder()
+            .backend(backend)
+            .max_blocking_threads(1)
+            .max_waiting_blocking_jobs(1)
+            .build()
+            .expect("a runtime");
+        runtime.block_on(async {
+            let handle = RuntimeHandle::current();
+            let activity = Arc::<Activity>::default();
+            let rpc = Rpc::new(&activity);
+            let (release, held) = std::sync::mpsc::channel::<()>();
+            let (started, starts) = futures::channel::oneshot::channel();
+            let holder = handle
+                .spawn_blocking(move || {
+                    let _ = started.send(());
+                    let _ = held.recv();
+                })
+                .expect("a thread");
+            starts.await.expect("it started");
+
+            // Of a batch of two, one waits and the other is refused, whichever comes first.
+            let scope = handle.scope();
+            let call = |id| {
+                let params = json!({ "key": id });
+                json!({ "jsonrpc": "2.0", "id": id, "method": "record", "params": params })
+            };
+            let batch = json!([call(1), call(2)]).to_string();
+            let answer = rpc.answer(|| scope.task(), parse_json_rpc_batch(&batch));
+            let release_when_one_is_refused = async {
+                // Both have begun, and one has ended.
+                let mut peak = 0;
+                while peak < 2 || activity.running() != 1 {
+                    yield_now().await;
+                    peak = peak.max(activity.take_peak());
+                }
+                release.send(()).expect("the holder waits");
+            };
+            let (reply, ()) = futures::join!(answer, release_when_one_is_refused);
+            let replies: Vec<Value> = serde_json::from_str(&reply.expect("replies")).expect("JSON");
+            let busy = replies
+                .iter()
+                .filter(|reply| reply["error"]["code"] == -32001);
+            let done = replies.iter().filter(|reply| reply["result"].is_object());
+            assert_eq!((busy.count(), done.count()), (1, 1), "{replies:?}");
+            assert_eq!(activity.blocked(), 1);
+            holder.await.expect("it ended");
+        });
+    }
+}
+
+/// A call cancelled while it waits for a thread never blocks one.
+#[test]
+fn a_cancelled_call_that_waits_for_a_thread_never_runs() {
+    for backend in backends() {
+        let runtime = Runtime::builder()
+            .backend(backend)
+            .max_blocking_threads(1)
+            .build()
+            .expect("a runtime");
+        runtime.block_on(async {
+            let handle = RuntimeHandle::current();
+            let activity = Arc::<Activity>::default();
+            let rpc = Rpc::new(&activity);
+            let (release, held) = std::sync::mpsc::channel::<()>();
+            let holder = handle
+                .spawn_blocking(move || held.recv().is_ok())
+                .expect("a thread");
+
+            let request = handle.scope();
+            let body = r#"{"jsonrpc":"2.0","id":1,"method":"record","params":{"key":1}}"#;
+            let answer = rpc.answer(|| request.task(), parse_json_rpc_batch(body));
+            let cancel = async {
+                while activity.running() == 0 {
+                    yield_now().await;
+                }
+                request.cancel();
+            };
+            let (reply, ()) = futures::join!(answer, cancel);
+            assert!(reply.expect("a reply").contains("cancelled"));
+            release.send(()).expect("the holder waits");
+            assert!(holder.await.expect("it ended"));
+            // With one thread, a job that runs now shows that nothing was left before it.
+            let last = handle.spawn_blocking(|| ()).expect("a thread");
+            last.await.expect("it ran");
+            assert_eq!(activity.blocked(), 0);
+        });
+    }
+}

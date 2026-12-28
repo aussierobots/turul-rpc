@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CI for the workspace, and for the facade under each feature set, natively and compiled for WebAssembly.
 - [Workload guide](docs/workloads.md), linked from the README, and `examples/`: a separate, unpublished workspace that
   runs `turul-rpc` on turul-rt and over turul-http.
+- A blocking call in `examples/` and the guide, on turul-rt's bounded threads and owned by its request.
 - CI that tests `examples/` on the native and Tokio backends against pinned turul-rt and turul-http revisions.
 - [ADR-005](docs/adr/005-bounded-concurrent-batch.md), a proposal for bounded concurrent batch dispatch. Not implemented.
 

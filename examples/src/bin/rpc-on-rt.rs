@@ -94,6 +94,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(reply["error"]["message"], "cancelled");
     assert_eq!(activity.running(), 0);
 
+    // Blocking: on the runtime's threads for that, so the workers go on serving.
+    let calls: Vec<_> = (0..4)
+        .map(|key| rpc.start(scope.task(), request(key, "record", json!({ "key": key }))))
+        .collect();
+    for (key, call) in calls.into_iter().enumerate() {
+        let reply = serde_json::to_value(call.response().await)?;
+        assert_eq!(reply["result"]["value"], key * 10, "{reply}");
+    }
+    println!("blocking: {} jobs", activity.blocked());
+    assert_eq!(activity.blocked(), 4);
+
     // Computing: classed where it is dispatched, from what its registration said.
     assert_eq!(rpc.class_of("primes"), TaskClass::Cpu);
     assert_eq!(rpc.class_of("lookup"), TaskClass::User);
