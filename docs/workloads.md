@@ -147,12 +147,23 @@ To run them at once, parse with `turul_rpc::batch::parse_json_rpc_batch` and spa
 
 - **Members no longer run in sequence.** A write and a read of it in one batch may run in either order. Replies still come
   back in request order in the example, because it waits for them in that order.
-- **A batch multiplies work.** One small body can start hundreds of calls. The example refuses more than 32 members.
+- **A batch multiplies work.** One small body can start hundreds of calls, so it needs limits, and there are two:
+
+| Limit | What it bounds | In the example |
+|---|---|---|
+| Batch size | the members one body may hold | 32; a larger batch is refused whole |
+| Concurrent execution | the calls in progress at once, over all batches and requests | none of its own: every member of an accepted batch starts at once |
+
+A size limit does not bound the total: ten batches of 32 can have 320 calls in progress. turul-http's `max_handlers`
+does not either, as it counts a batch as one request. To bound the calls themselves, take a place for each member before
+you spawn it, and answer a member that gets none with an error of its own. turul-rt's `try_reserve` does this once
+`limit_reservations` has set the limit; elsewhere, use a semaphore shared by all requests.
 
 If a handler panics inside `handle_batch`, the whole batch is lost. With a task for each member, one reply becomes an
 internal error and the others arrive.
 
-[ADR-005](adr/005-bounded-concurrent-batch.md) proposes a bounded concurrent version in the library. It is not built.
+`handle_batch` stays sequential, and running members at once is the framework's to do and to limit:
+[ADR-005](adr/005-bounded-concurrent-batch.md).
 
 ## Streaming
 
