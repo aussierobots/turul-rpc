@@ -5,7 +5,7 @@ would. The [workload guide](../docs/workloads.md) explains them.
 
 | Program | Shows |
 |---|---|
-| [`rpc-on-rt`](src/bin/rpc-on-rt.rs) | Unary, concurrent, notification, batch, streaming, cancellation and computing calls, in process |
+| [`rpc-on-rt`](src/bin/rpc-on-rt.rs) | Unary, concurrent, notification, batch, streaming, cancellation, blocking and computing calls, in process |
 | [`rpc-over-http`](src/bin/rpc-over-http.rs) | The same service behind `POST /rpc`, with server-sent events and a client that leaves |
 | [`src/lib.rs`](src/lib.rs) | The service both share, and the small framework layer that classifies operations at dispatch |
 
@@ -42,6 +42,3 @@ Each program checks its own results and exits with an error if one is wrong.
 [`ci/turul-http.rev`](../ci/turul-http.rev), and turul-rt at the revision that turul-http itself is pinned to. If the
 examples do not build against newer checkouts, those two are known to work. To move the pin, change that file and commit
 the `Cargo.lock` that results.
-
-There is no example of blocking calls: turul-rt has no blocking pool yet. The
-[guide](../docs/workloads.md#blocking-calls) says what to do until it does.

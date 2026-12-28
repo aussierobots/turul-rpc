@@ -83,16 +83,30 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Cancellation: each request a client may cancel has a child scope, found by its id.
     let child = scope.handle().child();
     let call = rpc.start(child.task(), request(4, "wait", json!({})));
-    while activity.running() == 0 {
-        runtime
-            .sleep_until(runtime.now() + Duration::from_millis(1))
-            .await;
-    }
+    let started = async {
+        while activity.running() == 0 {
+            runtime
+                .sleep_until(runtime.now() + Duration::from_millis(1))
+                .await;
+        }
+    };
+    runtime.timeout(Duration::from_secs(5), started).await?;
     child.cancel();
     let reply = serde_json::to_value(call.response().await)?;
     println!("cancelled: {reply}, {} running", activity.running());
     assert_eq!(reply["error"]["message"], "cancelled");
     assert_eq!(activity.running(), 0);
+
+    // Blocking: on the runtime's threads for that, so the workers go on serving.
+    let calls: Vec<_> = (0..4)
+        .map(|key| rpc.start(scope.task(), request(key, "record", json!({ "key": key }))))
+        .collect();
+    for (key, call) in calls.into_iter().enumerate() {
+        let reply = serde_json::to_value(call.response().await)?;
+        assert_eq!(reply["result"]["value"], key * 10, "{reply}");
+    }
+    println!("blocking: {} jobs", activity.blocked());
+    assert_eq!(activity.blocked(), 4);
 
     // Computing: classed where it is dispatched, from what its registration said.
     assert_eq!(rpc.class_of("primes"), TaskClass::Cpu);

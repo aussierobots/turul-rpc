@@ -16,7 +16,7 @@ use turul_rpc::JsonRpcMessage;
 use turul_rpc::batch::BatchOrSingle;
 use turul_rpc::prelude::*;
 use turul_rt::prelude::*;
-use turul_rt::{TaskBuilder, TaskClass};
+use turul_rt::{SpawnBlockingError, TaskBuilder, TaskClass};
 
 #[cfg(doctest)]
 #[doc = include_str!("../../docs/workloads.md")]
@@ -32,6 +32,14 @@ pub enum AppError {
     InvalidParams(&'static str),
     #[error("method not found: {0}")]
     MethodNotFound(String),
+    #[error("busy, try again")]
+    Busy,
+    #[error("not available on this server")]
+    Unavailable,
+    #[error("a blocking call could not be started")]
+    NotStarted(#[source] SpawnBlockingError),
+    #[error("the driver failed")]
+    Driver,
 }
 
 impl ToJsonRpcError for AppError {
@@ -39,6 +47,22 @@ impl ToJsonRpcError for AppError {
         match self {
             Self::InvalidParams(message) => JsonRpcErrorObject::invalid_params(message),
             Self::MethodNotFound(method) => JsonRpcErrorObject::method_not_found(method),
+            Self::Busy => JsonRpcErrorObject::server_error(-32001, &self.to_string(), None),
+            Self::Unavailable => JsonRpcErrorObject::server_error(-32002, &self.to_string(), None),
+            Self::NotStarted(_) | Self::Driver => JsonRpcErrorObject::internal_error(None),
+        }
+    }
+}
+
+impl From<SpawnBlockingError> for AppError {
+    fn from(refused: SpawnBlockingError) -> Self {
+        match refused {
+            // The only one that a client can expect to pass.
+            SpawnBlockingError::Full { .. } => Self::Busy,
+            // This backend never will, so trying again is no use.
+            SpawnBlockingError::Unsupported => Self::Unavailable,
+            // The system has no thread to give. That is the server's to look into.
+            refused => Self::NotStarted(refused),
         }
     }
 }
@@ -52,6 +76,7 @@ pub struct Activity {
     running: AtomicUsize,
     peak: AtomicUsize,
     logged: AtomicUsize,
+    blocked: AtomicUsize,
 }
 
 impl Activity {
@@ -66,6 +91,11 @@ impl Activity {
 
     pub fn logged(&self) -> usize {
         self.logged.load(Ordering::SeqCst)
+    }
+
+    /// Blocking jobs that got a thread.
+    pub fn blocked(&self) -> usize {
+        self.blocked.load(Ordering::SeqCst)
     }
 
     fn enter(self: &Arc<Self>) -> Running {
@@ -97,6 +127,24 @@ async fn lookup(activity: Arc<Activity>, Key { key }: Key) -> Result<Value, AppE
         .sleep_until(runtime.now() + Duration::from_millis(50))
         .await;
     Ok(json!({ "key": key, "value": key * 10 }))
+}
+
+/// Blocks a thread, as a synchronous driver does. The runtime keeps threads for that and limits them, so a call beyond
+/// the limits is refused at once.
+async fn record(activity: Arc<Activity>, Key { key }: Key) -> Result<Value, AppError> {
+    let _running = activity.enter();
+    // Dropped with this call. A job still waiting for a thread is dropped with it; one that has started runs on.
+    let call = RuntimeHandle::current().scope();
+    let job = call.spawn_blocking(move || {
+        activity.blocked.fetch_add(1, Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(20));
+        key * 10
+    });
+    let value = job
+        .map_err(AppError::from)?
+        .await
+        .map_err(|_| AppError::Driver)?;
+    Ok(json!({ "key": key, "value": value }))
 }
 
 /// Never answers, so that it can only be cancelled.
@@ -238,6 +286,8 @@ impl Rpc {
         // An application's ordinary methods say nothing about scheduling.
         let state = Arc::clone(activity);
         rpc.method("lookup", typed(move |key| lookup(Arc::clone(&state), key)));
+        let state = Arc::clone(activity);
+        rpc.method("record", typed(move |key| record(Arc::clone(&state), key)));
         let state = Arc::clone(activity);
         rpc.method("wait", typed(move |()| wait(Arc::clone(&state))));
         rpc.method("log", Log(Arc::clone(activity)));

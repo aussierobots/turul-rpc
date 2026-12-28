@@ -226,7 +226,8 @@ expects a response to every request, so the example sends one; MCP says not to.
 **What cancellation does not reach**
 
 - A handler that computes without awaiting runs on until its next await.
-- A blocking call, a thread you started, or work on another service carries on. Cancel it yourself on drop.
+- A blocking call that has started, a thread you started, or work on another service carries on. Cancel it yourself on
+  drop.
 - A task spawned outside the request's scope. That is where work that must outlive the request belongs.
 
 ## Handlers that wait and handlers that compute
@@ -263,19 +264,43 @@ these settings, and what was measured.
 
 ### Blocking calls
 
-**Pending in turul-rt.** It has no `spawn_blocking` yet. `TaskClass::Blocking` exists, but such a task runs with the
-rest and isolates nothing. There is no example here until turul-rt has a bounded pool to show.
+Use an asynchronous client or driver where there is one. For a call that must block, turul-rt keeps threads apart from
+its workers, on either backend:
 
-Until then:
+```rust
+use turul_rt::prelude::*;
 
-- Use an asynchronous client or driver where there is one.
-- If you must block, hand the call to a **fixed number** of threads through a **bounded** queue, and refuse work when the
-  queue is full. On Tokio itself, `spawn_blocking` has a limit on threads but none on the calls waiting for them, so
-  limit those yourself.
+#[turul_rt::main(max_blocking_threads = 16, max_waiting_blocking_jobs = 32)]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let call = RuntimeHandle::current().scope();
+    let read = call.spawn_blocking(|| std::fs::read_to_string("Cargo.toml"))?;
+    assert!(read.await??.contains("[package]"));
+    Ok(())
+}
+```
+
+[`record`](../examples/src/lib.rs) is a method that does this. It opens the scope itself, so whoever registers or calls it
+says nothing about threads. The scope ends with the call, and the call with its request.
+
+| The job | When its request ends |
+|---|---|
+| Waits for a thread | is dropped and never runs |
+| Has started | runs to its end and keeps its thread. Give it a flag to look at if it takes long |
+
+- **Both limits are there without being set**: 64 threads and 256 waiting jobs, which turul-rt calls provisional and has not
+  measured. Set your own when you know what the driver or the database behind it can take.
+- **Beyond them a job is refused at once** with `SpawnBlockingError::Full`. Answer with a server error the client can
+  retry. In a batch, each member is refused or served by itself.
+- **The other refusals are not "busy".** `Unsupported` means that the backend has no such threads and never will, as on
+  WebAssembly. `NoThread` means that the system would not start one. `record` answers `-32001`, `-32002` and `-32603`.
 - Do not start a thread for each request, and do not use compute workers for blocking calls: a few slow calls would hold
   them all.
+- Do not reach for `TaskClass::Blocking`. A task of that class runs with the rest. The method stays `User`: it only waits.
+- On Tokio without turul-rt, `spawn_blocking` limits its threads but not the calls waiting for them. Limit those yourself.
 
-Dropping the handler does not stop a blocking call. It runs to its end and keeps its thread until then.
+A framework that has turul-http's `RequestContext` can use its `spawn_blocking`, which is on the request's scope already.
+[turul-rt's guide](https://github.com/aussierobots/turul-rt/blob/main/docs/workloads/mixed-compute.md#calls-that-block)
+has the other settings and what shutdown does.
 
 ## For framework authors: classify at dispatch
 
@@ -349,7 +374,7 @@ transport.
 
 - `handle_batch` runs members in turn, passes no session context and discards notification errors.
 - `SessionContext` has no cancellation token. A handler learns of cancellation by being dropped.
-- No bounded pool for blocking calls, here or yet in turul-rt.
+- No threads for blocking calls. They are the runtime's.
 - No limits on body size, batch size, concurrency or time. All four are the caller's.
 - A panic in a handler reaches whoever polls the dispatcher. Only a task boundary turns it into an error reply.
 - No client: [ADR-004](adr/004-non-goals-for-v0-1.md) leaves out request ids and matching replies to requests.
@@ -357,7 +382,8 @@ transport.
 ## Checking this guide
 
 `cargo test --features tokio` in [`examples/`](../examples/README.md) compiles and runs the Rust snippets above, runs
-both programs on Turul Native and on Tokio, and checks that `handle_batch` is sequential and that a compute worker keeps
-other calls moving. It needs turul-rt and turul-http cloned beside this repository, so the main workspace's tests do not
-include it. [CI](../.github/workflows/examples.yml) runs it for every pull request, on each backend, against pinned
-revisions of both.
+both programs on Turul Native and on Tokio, and checks that `handle_batch` is sequential, that a compute worker keeps
+other calls moving, and that blocking calls are bounded and dropped with their request. It needs turul-rt and turul-http
+cloned beside this repository, so the main workspace's tests do not include it.
+[CI](../.github/workflows/examples.yml) runs it for every pull request, on each backend, against pinned revisions of
+both.

@@ -1007,6 +1007,7 @@ name = "turul-sse"
 version = "0.0.1"
 dependencies = [
  "bytes",
+ "http-body",
  "thiserror",
  "turul-http",
  "turul-rt-core",
