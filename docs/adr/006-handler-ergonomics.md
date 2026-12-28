@@ -76,7 +76,7 @@ price of the choice. The alternatives cost more:
 | Alternative | Why not |
 |---|---|
 | The application's error implements `From<serde_json::Error>` | Every application writes a variant and a mapping for a failure that is not its own, and each could answer with another code |
-| A new method on `JsonRpcHandler` that can return a JSON-RPC error, which the dispatchers call instead of `handle` | `handle` would still have to exist for a typed function, with no error it could return. Any wrapper that calls `handle`, as all do today, would panic on a client's bad parameters |
+| A new method on `JsonRpcHandler` that can return a JSON-RPC error, which the dispatchers call instead of `handle` | `handle` would still have to exist for a typed function, with no error it could return. A wrapper that calls `handle`, the only way there is today, would panic on a client's bad parameters |
 | Registration methods of their own on the dispatchers | `JsonRpcDispatcher` has only public fields, so it cannot gain a private one without breaking code that builds it (ADR-003) |
 
 A dispatcher whose error type is fixed elsewhere, such as a framework's `JsonRpcDispatcher<McpError>`, cannot take a typed

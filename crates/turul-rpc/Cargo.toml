@@ -41,8 +41,6 @@ required-features = ["async"]
 name = "in_process_round_trip"
 required-features = ["async"]
 
-# Its test checks that the two styles answer alike.
 [[example]]
 name = "handler_styles"
 required-features = ["async"]
-test = true

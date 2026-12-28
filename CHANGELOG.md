@@ -14,8 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the prelude of the `turul-mcp-json-rpc-server` shim (ADR-003).
 - `SessionContext::new(session_id)`, with everything else empty and `timestamp` set to now. As a method of a re-exported
   type it is also reachable through the `turul-mcp-json-rpc-server` shim (ADR-003).
-- [ADR-006](docs/adr/006-handler-ergonomics.md), a proposal for handlers from typed functions, and the example
-  `handler_styles`, which shows them beside the trait. Not part of the library.
+- `typed(function)`, a handler from an async function whose parameters and result are the application's own `serde` types.
+  Parameters that do not fit are answered with `-32602` and a result that cannot be written as JSON with `-32603`. Its
+  error type is `TypedError<E>`, so the application's error needs no conversions. The handler trait and the dispatchers
+  are unchanged ([ADR-006](docs/adr/006-handler-ergonomics.md)). Both names are in the prelude, and so reachable through
+  the `turul-mcp-json-rpc-server` shim (ADR-003). The example `handler_styles` has a function beside a trait handler.
 - `turul_rpc::batch`, the batch parser, from the facade. The shim does not re-export it.
 - CI for the workspace, and for the facade under each feature set, natively and compiled for WebAssembly.
 - [Workload guide](docs/workloads.md), linked from the README, and `examples/`: a separate, unpublished workspace that

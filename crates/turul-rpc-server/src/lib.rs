@@ -90,6 +90,8 @@ pub mod dispatcher;
 pub mod handler;
 #[cfg(feature = "async")]
 pub mod session;
+#[cfg(feature = "async")]
+mod typed;
 
 #[cfg(feature = "streams")]
 pub mod streaming;
@@ -100,3 +102,5 @@ pub use dispatcher::JsonRpcDispatcher;
 pub use handler::{FunctionHandler, JsonRpcHandler, ToJsonRpcError};
 #[cfg(feature = "async")]
 pub use session::SessionContext;
+#[cfg(feature = "async")]
+pub use typed::{TypedError, typed};

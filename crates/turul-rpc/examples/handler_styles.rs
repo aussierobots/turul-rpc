@@ -1,134 +1,88 @@
-//! One method written two ways: with the handler trait, and as a plain async function that takes typed parameters.
-//! Both are ordinary Rust, answer alike and can be registered on one dispatcher.
-//!
-//! `Typed` is application code, not part of `turul-rpc`. ADR-006 proposes it for the library.
+//! Two ways to write a method, on one dispatcher: an async function, which is enough for most, and the handler trait,
+//! for one that needs the session or takes notifications.
 //!
 //! ```text
 //! cargo run -p turul-rpc --example handler_styles
 //! ```
 
-use std::future::Future;
-use std::marker::PhantomData;
-
 use async_trait::async_trait;
-use serde::Deserialize;
-use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use turul_rpc::prelude::*;
 
 #[derive(Debug, thiserror::Error)]
-enum CalcError {
-    #[error("invalid parameters: {0}")]
-    Params(#[from] serde_json::Error),
+enum AppError {
     #[error("division by zero")]
     DivisionByZero,
+    #[error("no session")]
+    NoSession,
 }
 
-impl ToJsonRpcError for CalcError {
+impl ToJsonRpcError for AppError {
     fn to_error_object(&self) -> JsonRpcErrorObject {
-        JsonRpcErrorObject::invalid_params(&self.to_string())
+        JsonRpcErrorObject::server_error(-32000, &self.to_string(), None)
     }
 }
 
 #[derive(Deserialize)]
 struct Operands {
-    a: f64,
-    b: f64,
+    a: i64,
+    b: i64,
 }
 
-// The trait: use it for state, sessions, notifications, or one handler for several methods.
+#[derive(Serialize)]
+struct Quotient {
+    quotient: i64,
+    remainder: i64,
+}
 
-struct Divide;
+async fn divide(Operands { a, b }: Operands) -> Result<Quotient, AppError> {
+    if b == 0 {
+        return Err(AppError::DivisionByZero);
+    }
+    Ok(Quotient {
+        quotient: a / b,
+        remainder: a % b,
+    })
+}
+
+struct WhoAmI;
 
 #[async_trait]
-impl JsonRpcHandler for Divide {
-    type Error = CalcError;
+impl JsonRpcHandler for WhoAmI {
+    // The error type of the functions beside it. `?` converts an `AppError`.
+    type Error = TypedError<AppError>;
 
     async fn handle(
         &self,
         _method: &str,
-        params: Option<RequestParams>,
-        _session: Option<SessionContext>,
-    ) -> Result<Value, CalcError> {
-        let params = params.map_or(Value::Null, |params| params.to_value());
-        let Operands { a, b } = serde_json::from_value(params)?;
-        if b == 0.0 {
-            return Err(CalcError::DivisionByZero);
-        }
-        Ok(json!(a / b))
+        _params: Option<RequestParams>,
+        session: Option<SessionContext>,
+    ) -> Result<Value, Self::Error> {
+        let session = session.ok_or(AppError::NoSession)?;
+        Ok(json!(session.session_id))
     }
-}
-
-// The function: the same method, with the parsing written once in `Typed`.
-
-async fn divide(Operands { a, b }: Operands) -> Result<f64, CalcError> {
-    if b == 0.0 {
-        return Err(CalcError::DivisionByZero);
-    }
-    Ok(a / b)
-}
-
-/// Makes a handler of an async function from parameters to a result.
-struct Typed<P, F>(F, PhantomData<fn(P)>);
-
-fn typed<P, F>(function: F) -> Typed<P, F> {
-    Typed(function, PhantomData)
-}
-
-#[async_trait]
-impl<P, F, Fut, R, E> JsonRpcHandler for Typed<P, F>
-where
-    P: DeserializeOwned + Send + 'static,
-    F: Fn(P) -> Fut + Send + Sync,
-    Fut: Future<Output = Result<R, E>> + Send,
-    R: Into<Value> + Send,
-    E: ToJsonRpcError + From<serde_json::Error>,
-{
-    type Error = E;
-
-    async fn handle(
-        &self,
-        _method: &str,
-        params: Option<RequestParams>,
-        _session: Option<SessionContext>,
-    ) -> Result<Value, E> {
-        let params = params.map_or(Value::Null, |params| params.to_value());
-        let answer = (self.0)(serde_json::from_value(params)?).await?;
-        Ok(answer.into())
-    }
-}
-
-fn dispatcher() -> JsonRpcDispatcher<CalcError> {
-    let mut dispatcher = JsonRpcDispatcher::new();
-    dispatcher.register_method("trait".into(), Divide);
-    dispatcher.register_method("function".into(), typed(divide));
-    dispatcher
-}
-
-/// The result, or the error's code and message, of one call.
-async fn call(method: &str, params: &str) -> String {
-    let body = format!(r#"{{"jsonrpc":"2.0","id":1,"method":"{method}","params":{params}}}"#);
-    dispatcher().handle_batch(&body).await.unwrap_or_default()
 }
 
 #[tokio::main]
-async fn main() {
-    for params in [r#"{"a":6,"b":3}"#, r#"{"a":1,"b":0}"#, r#"{"a":1}"#] {
-        println!("trait:    {}", call("trait", params).await);
-        println!("function: {}", call("function", params).await);
-    }
-}
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut dispatcher = JsonRpcDispatcher::new();
+    dispatcher.register_method("divide".into(), typed(divide));
+    dispatcher.register_method("whoami".into(), WhoAmI);
 
-#[tokio::test]
-async fn both_styles_answer_alike() {
-    for (params, expected) in [
-        (r#"{"a":6,"b":3}"#, r#""result":2.0"#),
-        (r#"{"a":1,"b":0}"#, "division by zero"),
-        (r#"{"a":1}"#, "missing field `b`"),
-        (r#"[6]"#, "-32602"),
+    for (method, params) in [
+        ("divide", json!({ "a": 7, "b": 2 })),
+        ("divide", json!([7, 2])),
+        ("divide", json!({ "a": 7, "b": 0 })),
+        ("divide", json!({ "a": 7 })),
+        ("whoami", json!({})),
     ] {
-        let reply = call("trait", params).await;
-        assert!(reply.contains(expected), "{reply}");
-        assert_eq!(reply, call("function", params).await);
+        let params = serde_json::from_value(params)?;
+        let request = JsonRpcRequest::new(1.into(), method.into(), Some(params));
+        let reply = dispatcher
+            .handle_request_with_context(request, SessionContext::new("session-1"))
+            .await;
+        println!("{}", serde_json::to_string(&reply)?);
     }
+    Ok(())
 }

@@ -31,7 +31,7 @@ Most consumers depend on `turul-rpc` (the facade). The split crates exist so you
 Most JSON-RPC crates either hand you raw envelopes or hide the wire entirely.
 `turul-rpc` keeps a hard line between the two:
 
-1. **Handlers return `Result<Value, YourError>`** — never `JsonRpcError`.
+1. **Handlers return your own error type** — never `JsonRpcError`.
 2. **Dispatcher converts `YourError → JsonRpcError`** via your `ToJsonRpcError` impl. One boundary, one direction.
 3. **Transport-agnostic.** Bring your own HTTP/SSE/stdio/Lambda. The crate is pure dispatch and types.
 4. **JSON-RPC 2.0 batch** is implemented and tested per spec (§6).
@@ -69,7 +69,59 @@ the spec requires. See
 
 ## Quick start
 
-Define a handler — it returns your own error type, never a `JsonRpcError`:
+A method is an async function. Its parameters are any type `serde` can read, and its result any type `serde` can write:
+
+```rust
+use serde::Deserialize;
+use turul_rpc::prelude::*;
+
+#[derive(thiserror::Error, Debug)]
+#[error("division by zero")]
+struct DivisionByZero;
+
+impl ToJsonRpcError for DivisionByZero {
+    fn to_error_object(&self) -> JsonRpcErrorObject {
+        JsonRpcErrorObject::server_error(-32000, "division by zero", None)
+    }
+}
+
+#[derive(Deserialize)]
+struct Operands {
+    a: f64,
+    b: f64,
+}
+
+async fn divide(args: Operands) -> Result<f64, DivisionByZero> {
+    if args.b == 0.0 {
+        return Err(DivisionByZero);
+    }
+    Ok(args.a / args.b)
+}
+
+#[tokio::main]
+async fn main() {
+    let mut dispatcher = JsonRpcDispatcher::new();
+    dispatcher.register_method("divide".into(), typed(divide));
+
+    let body = r#"{"jsonrpc":"2.0","id":1,"method":"divide","params":{"a":6,"b":3}}"#;
+    // `None` if there is nothing to send back, as for a notification.
+    let reply = dispatcher.handle_batch(body).await;
+    assert_eq!(reply.as_deref(), Some(r#"{"jsonrpc":"2.0","id":1,"result":2.0}"#));
+}
+```
+
+This is a whole server but for the transport: read a body from HTTP, a socket or stdin, and send back the reply.
+
+A call whose parameters do not fit `Operands` is answered with `-32602`, and `divide` is not called. Parameters may come
+by name or by position. A result that cannot be written as JSON is answered with `-32603`.
+
+The dispatcher's type here is `JsonRpcDispatcher<TypedError<DivisionByZero>>`. You need that name only to store it in a
+struct or return it ([ADR-006](docs/adr/006-handler-ergonomics.md)).
+
+### The handler trait
+
+Implement `JsonRpcHandler` for a method that needs the session or takes notifications, or to serve several methods with
+one handler. To register one beside typed functions, make its error type `TypedError<YourError>`; `?` does the rest.
 
 ```rust
 use turul_rpc::prelude::*;
@@ -120,7 +172,7 @@ impl JsonRpcHandler for Calc {
 }
 ```
 
-Register it on a dispatcher and hand it a request — you get back a
+Register it on a dispatcher in the same way. You can also hand over a parsed request — you get back a
 `JsonRpcResponse` (the §5 `Success | Error` union):
 
 ```rust
@@ -186,7 +238,7 @@ crate depends on a runtime or a transport.
 
 ## Imports
 
-`use turul_rpc::prelude::*;` brings in what a handler needs, and the streaming types when the `streams` feature is on.
+`use turul_rpc::prelude::*;` brings in `typed` and what a handler needs, and the streaming types when the `streams` feature is on.
 Parsing is imported by name: `turul_rpc::dispatch` for one message, `turul_rpc::batch` for a body that may be a batch.
 
 ## Ecosystem
@@ -206,7 +258,7 @@ See [`docs/adr/`](docs/adr/) for the ADRs that govern this workspace:
 - [ADR-003 — Compatibility with turul-mcp-json-rpc-server](docs/adr/003-compatibility-with-turul-mcp-json-rpc-server.md)
 - [ADR-004 — Non-goals for v0.1](docs/adr/004-non-goals-for-v0-1.md)
 - [ADR-005 — Bounded concurrent batch dispatch](docs/adr/005-bounded-concurrent-batch.md) (proposed, not built)
-- [ADR-006 — Less to write for a first handler](docs/adr/006-handler-ergonomics.md) (proposed)
+- [ADR-006 — Less to write for a first handler](docs/adr/006-handler-ergonomics.md)
 
 ## License
 

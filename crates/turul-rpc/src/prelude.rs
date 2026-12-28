@@ -1,4 +1,5 @@
 //! What a handler needs, in one import: the traits and types to write one, to report its errors and to dispatch to it.
+//! For most methods an async function and [`typed`](crate::typed) are enough. This one implements the trait:
 //!
 //! ```rust
 //! # #[cfg(feature = "async")]
@@ -61,6 +62,8 @@ pub use crate::types::{JsonRpcVersion, RequestId};
 
 #[cfg(feature = "async")]
 pub use crate::r#async::{JsonRpcDispatcher, JsonRpcHandler, SessionContext, ToJsonRpcError};
+#[cfg(feature = "async")]
+pub use crate::{TypedError, typed};
 
 #[cfg(feature = "streams")]
 pub use crate::{JsonRpcFrame, StreamingJsonRpcDispatcher, StreamingJsonRpcHandler};

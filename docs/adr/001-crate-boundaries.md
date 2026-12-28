@@ -51,6 +51,7 @@ Publish **four crates** from this workspace at v0.1.0:
    - Modules: `handler`, `session`, `dispatcher`, `streaming` (feature
      `streams`).
    - Public items: `JsonRpcHandler`, `ToJsonRpcError`, `FunctionHandler`,
+     `typed` and `TypedError<E>` (ADR-006),
      `SessionContext`, `JsonRpcDispatcher<E>` (with `handle_batch` method),
      `JsonRpcFrame`, `StreamingJsonRpcHandler`, `StreamingJsonRpcDispatcher<E>`.
    - Depends on `turul-rpc-core`, `turul-rpc-jsonrpc`, `async-trait`,
@@ -123,3 +124,5 @@ published in a future minor release if real demand materializes.
 - 2026-12-28: The facade re-exports `turul-rpc-jsonrpc::batch` as
   `turul_rpc::batch`, so that a consumer needs no other crate of this
   workspace.
+- 2026-12-28: `turul-rpc-server` gains `typed` and `TypedError` (ADR-006).
+  No new crate and no new dependency.
