@@ -8,7 +8,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.2.5"
+version = "0.2.6"
 edition = "2024"
 authors = ["Nick Hortovanyi <nick@aussierobots.com.au>"]
 license = "MIT OR Apache-2.0"
@@ -24,10 +24,10 @@ async-trait = "0.1"
 futures = "0.3"
 tokio = { version = "1", features = ["macros", "rt", "test-util"] }
 
-# Internal workspace crates
-turul-rpc-core = { version = "0.2", path = "crates/turul-rpc-core" }
-turul-rpc-jsonrpc = { version = "0.2", path = "crates/turul-rpc-jsonrpc" }
-turul-rpc-server = { version = "0.2", path = "crates/turul-rpc-server", default-features = false }
+# Internal workspace crates. The full version: a crate may use what is new in the others of its release.
+turul-rpc-core = { version = "0.2.6", path = "crates/turul-rpc-core" }
+turul-rpc-jsonrpc = { version = "0.2.6", path = "crates/turul-rpc-jsonrpc" }
+turul-rpc-server = { version = "0.2.6", path = "crates/turul-rpc-server", default-features = false }
 
 [profile.release]
 lto = "thin"

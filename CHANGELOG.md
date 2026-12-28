@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.6] - 2026-12-28
+
+Patch bump of `turul-rpc`, `turul-rpc-core`, `turul-rpc-jsonrpc` and `turul-rpc-server` (0.2.5 to 0.2.6). Additions only:
+no existing item changes.
+
+### Changed
+
+- The crates now require each other at 0.2.6 and not any 0.2, so that updating `turul-rpc` alone cannot leave it with a
+  `turul-rpc-server` that lacks `typed`.
+
 ### Added
 
 - `turul_rpc::prelude` now has everything a handler needs: `ToJsonRpcError`, `JsonRpcErrorObject` and, with the `streams`
