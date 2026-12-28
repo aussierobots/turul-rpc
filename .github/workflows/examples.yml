@@ -1,0 +1,57 @@
+name: Examples
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+# examples/ depends on turul-rt and turul-http by path, so the job checks the three out side by side. turul-http is at
+# the revision in ci/turul-http.rev, and turul-rt at the one that revision of turul-http names, which it is tested with.
+jobs:
+  examples:
+    name: Examples on ${{ matrix.backend }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: native
+          - backend: tokio
+            features: --features tokio
+    env:
+      TURUL_BACKEND: ${{ matrix.backend }}
+    defaults:
+      run:
+        working-directory: turul-rpc/examples
+    steps:
+      - uses: actions/checkout@v6.0.3
+        with:
+          path: turul-rpc
+      - name: Read the turul-http revision
+        id: turul-http
+        run: echo "revision=$(cat ../ci/turul-http.rev)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v6.0.3
+        with:
+          repository: aussierobots/turul-http
+          ref: ${{ steps.turul-http.outputs.revision }}
+          path: turul-http
+      - name: Read the turul-rt revision
+        id: turul-rt
+        run: echo "revision=$(cat ../../turul-http/ci/turul-rt.rev)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v6.0.3
+        with:
+          repository: aussierobots/turul-rt
+          ref: ${{ steps.turul-rt.outputs.revision }}
+          path: turul-rt
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - run: cargo fmt -- --check
+      - run: cargo clippy --locked --all-targets ${{ matrix.features }} -- -D warnings
+      - run: cargo test --locked ${{ matrix.features }}

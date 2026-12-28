@@ -1,0 +1,339 @@
+# Workload guide
+
+How to run each kind of JSON-RPC work with `turul-rpc`: single calls, concurrent calls, notifications, batches and
+streams, how they are cancelled, and what to do about handlers that compute.
+
+`turul-rpc` is a library of futures. It never spawns a task, starts a timer, opens a socket or names a runtime. The
+caller decides what runs at once, for how long and where. That makes these choices yours, or your framework's:
+
+| You want | `turul-rpc` gives you | You add |
+|---|---|---|
+| One call | `JsonRpcDispatcher::handle_request` | an `await` |
+| Calls at once | a dispatcher to share in an `Arc` | a task for each call |
+| Notifications | `handle_notification` | a task, if the sender should not wait |
+| Batches | `handle_batch`, one member after another | tasks, if members should run at once |
+| Streams | `StreamingJsonRpcDispatcher` (feature `streams`) | a transport that carries many messages |
+| Cancellation | futures and streams that stop when dropped | an owner that drops them |
+| Computing off the I/O threads | nothing | a runtime that keeps it apart |
+
+```mermaid
+flowchart LR
+    T["Transport<br/>turul-http, stdio, yours"] -- body --> F
+    subgraph F["Framework or application"]
+        P[parse] --> C[classify] --> S[spawn on the request's scope]
+    end
+    S --> D["turul-rpc<br/>dispatcher"] --> H[your handler]
+    S -. runs on .-> R["Runtime<br/>turul-rt, Tokio, yours"]
+```
+
+The programs in [`examples/`](../examples/README.md) do all of this on
+[turul-rt](https://github.com/aussierobots/turul-rt) and [turul-http](https://github.com/aussierobots/turul-http). Both
+are pre-release and not on crates.io, and no `turul-rpc` crate depends on either.
+
+## Safe defaults
+
+- Await the handler and say nothing about scheduling. That is right for a handler that waits on I/O.
+- Give every request an owner that cancels it: a task scope, or a future you drop.
+- Run each request in its own task, so that a panic ends one call and not the connection.
+- Limit the body size, the number of batch members and the calls in flight. `turul-rpc` limits none of them.
+- Do not start a thread for each request. Tasks are cheap; threads are not, and nothing bounds them.
+- Mark a method as computing only if it computes for about a millisecond or more between awaits. Measure first.
+
+## Unary calls
+
+Any executor will do. This one has no runtime at all:
+
+```rust
+use async_trait::async_trait;
+use serde_json::{Value, json};
+use turul_rpc::error::JsonRpcErrorObject;
+use turul_rpc::r#async::ToJsonRpcError;
+use turul_rpc::{JsonRpcDispatcher, JsonRpcHandler, RequestParams, SessionContext};
+
+#[derive(Debug, thiserror::Error)]
+#[error("`text` is required")]
+struct MissingText;
+
+impl ToJsonRpcError for MissingText {
+    fn to_error_object(&self) -> JsonRpcErrorObject {
+        JsonRpcErrorObject::invalid_params("`text` is required")
+    }
+}
+
+struct Echo;
+
+#[async_trait]
+impl JsonRpcHandler for Echo {
+    type Error = MissingText;
+
+    async fn handle(
+        &self,
+        _method: &str,
+        params: Option<RequestParams>,
+        _session: Option<SessionContext>,
+    ) -> Result<Value, MissingText> {
+        let params = params.ok_or(MissingText)?;
+        let text = params.get("text").ok_or(MissingText)?;
+        Ok(json!({ "text": text }))
+    }
+}
+
+fn main() {
+    let mut dispatcher = JsonRpcDispatcher::new();
+    dispatcher.register_method("echo".into(), Echo);
+    let body = r#"{"jsonrpc":"2.0","id":1,"method":"echo","params":{"text":"hi"}}"#;
+    let reply = futures::executor::block_on(dispatcher.handle_batch(body));
+    assert_eq!(
+        reply.as_deref(),
+        Some(r#"{"jsonrpc":"2.0","id":1,"result":{"text":"hi"}}"#)
+    );
+}
+```
+
+`handle_batch` takes a raw body, whether it holds one message or a batch. To pass a `SessionContext`, parse the message
+yourself and call `handle_request_with_context`; `handle_batch` always passes `None`.
+
+## Concurrent dispatch
+
+Build the dispatcher once, put it in an `Arc` and spawn a task for each request. Handlers take `&self`, so several calls
+can be inside one handler at once: keep its shared state behind something that allows that.
+
+[`Rpc::start`](../examples/src/lib.rs) does this on turul-rt. On another runtime, use that runtime's spawn. Requests may
+finish in any order; clients match replies by `id`.
+
+Nothing here limits how many calls run. Put the limit where work is accepted: `max_connections`, `max_handlers` and
+`max_streams` in [turul-http's `Config`](https://github.com/aussierobots/turul-http#limits-and-timeouts), or
+`try_reserve` in [turul-rt](https://github.com/aussierobots/turul-rt/blob/main/crates/turul-rt/README.md#configuration).
+
+## Notifications
+
+A notification has no `id` and is never answered, not even with an error.
+
+- `handle_notification` returns the handler's error to you. Log it; there is nobody to send it to.
+- `handle_batch` discards that error. Call `handle_notification` yourself if you need it.
+- A notification for a method nobody registered is `Ok(())`.
+- A handler's default `handle_notification` does nothing. Implement it for the methods that take notifications.
+
+Over HTTP, answer a body of notifications alone with an empty `202`, as the example does. JSON-RPC does not say which
+status to use.
+
+## Batches
+
+`handle_batch` follows the specification's rules on replies and runs the members **one after another**. A batch of ten
+50 ms lookups takes half a second.
+
+To run them at once, parse with `turul_rpc_jsonrpc::batch::parse_json_rpc_batch` and spawn each member, as
+[`Rpc::answer`](../examples/src/lib.rs) does. Two things change when you do:
+
+- **Members no longer run in sequence.** A write and a read of it in one batch may run in either order. Replies still come
+  back in request order in the example, because it waits for them in that order.
+- **A batch multiplies work.** One small body can start hundreds of calls. The example refuses more than 32 members.
+
+If a handler panics inside `handle_batch`, the whole batch is lost. With a task for each member, one reply becomes an
+internal error and the others arrive.
+
+[ADR-005](adr/005-bounded-concurrent-batch.md) proposes a bounded concurrent version in the library. It is not built.
+
+## Streaming
+
+With the `streams` feature, a `StreamingJsonRpcHandler` returns a stream of `JsonRpcFrame`. Send `Notification` frames
+for progress and end with one `FinalResult` or `Error`.
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant H as turul-http
+    participant R as Request task
+    participant S as Handler's stream
+    C->>H: POST /rpc (countdown)
+    H->>R: spawn on the request's scope
+    loop each frame
+        R->>S: poll
+        S-->>R: Notification
+        R-->>C: server-sent event
+    end
+    S-->>R: FinalResult
+    R-->>C: event, then the body ends
+    Note over C,S: If the client leaves, the task is cancelled<br/>and the stream is dropped with it
+```
+
+- The stream is lazy: a slow client slows the handler, as long as the transport's buffer is bounded. Do not drain the
+  stream into an unbounded queue.
+- The dispatcher does not check how a stream ends. Your handler must send exactly one terminal frame, last. After an
+  `Err` item the dispatcher sends an error frame and keeps polling, so end the stream there.
+- `Progress` and `PartialResult` carry MCP-style `_meta` fields outside the JSON-RPC specification. A strict client reads
+  the first `PartialResult` as the final reply. Prefer `Notification`
+  ([ADR-004](adr/004-non-goals-for-v0-1.md)).
+- `JsonRpcDispatcher` and `StreamingJsonRpcDispatcher` are separate. `handle_batch` does not reach streaming methods.
+
+## Cancellation
+
+There is no cancel call and no token in `turul-rpc`. Drop the future from `handle_request`, or the stream from
+`handle_request_streaming`, and the handler is dropped at the await where it was waiting. Destructors run, so guards and
+transactions held in the handler clean up.
+
+On turul-rt a scope does the dropping:
+
+```rust
+use std::sync::Arc;
+use turul_rpc_examples::{Activity, Rpc};
+use turul_rt::prelude::*;
+
+#[turul_rt::main]
+async fn main() {
+    let rpc = Rpc::new(&Arc::<Activity>::default());
+    let scope = RuntimeHandle::current().scope();
+
+    let body = r#"{"jsonrpc":"2.0","id":7,"method":"wait"}"#;
+    scope.cancel(); // the client left, or asked for it
+    let reply = rpc.answer(|| scope.task(), body).await;
+    assert!(reply.unwrap().contains("cancelled"));
+}
+```
+
+| What ends the request | Who notices | What it reaches |
+|---|---|---|
+| The client disconnects | turul-http | the handler and every task on the request's scope |
+| `request_timeout` passes (30 s by default) | turul-http, which answers a bare `503`, not JSON-RPC | the same |
+| Server shutdown, after its grace period | turul-http | the same |
+| A cancel message names the request | your framework | the child scope it keeps for that request |
+
+For the last one, give each request a child scope and keep it by session and request id: ids are unique only within one
+client. Remove the entry when the call ends. Whether a cancelled request is answered is your protocol's rule. JSON-RPC
+expects a response to every request, so the example sends one; MCP says not to.
+
+**What cancellation does not reach**
+
+- A handler that computes without awaiting runs on until its next await.
+- A blocking call, a thread you started, or work on another service carries on. Cancel it yourself on drop.
+- A task spawned outside the request's scope. That is where work that must outlive the request belongs.
+
+## Handlers that wait and handlers that compute
+
+| The handler | Example | What to do |
+|---|---|---|
+| Waits | a database, another service | nothing |
+| Computes briefly | parsing, small transforms | nothing |
+| Computes for long | hashing, search, inference on the CPU | mark it once, where it is registered, and yield now and then |
+| Blocks its thread | synchronous drivers, file I/O | prefer an asynchronous one; otherwise see [below](#blocking-calls) |
+
+A computing handler holds its thread, and every other call on that thread waits. Two steps help, and they are separate:
+
+1. **Yield.** `Primes` in the [example service](../examples/src/lib.rs) gives its thread back every few thousand numbers.
+   That lets other calls in, and is where it can be cancelled. It works on every runtime.
+2. **Keep it apart.** On turul-rt, spawn it with `TaskClass::Cpu` and give the native backend a compute worker. Other
+   calls then never share a thread with it.
+
+A class does nothing until the application sets workers for it:
+
+| Setting on `#[turul_rt::main(..)]` | Default | Effect on Turul Native |
+|---|---|---|
+| `compute_workers = 1` | none | `Cpu` tasks run on threads of their own |
+| `control_workers = 1` | none | `Control` tasks run although every other worker is busy |
+
+Without them, and always on Tokio and WebAssembly, a classed task runs with the rest. `RuntimeHandle::schedules` says
+which applies. Start with neither setting; add one compute worker if measurements show that computing delays other
+calls. The settings are experimental:
+[turul-rt's configuration](https://github.com/aussierobots/turul-rt/blob/main/crates/turul-rt/README.md#configuration)
+has the full list.
+
+[turul-rt's guides](https://github.com/aussierobots/turul-rt/blob/main/docs/workloads/README.md) say when to change
+these settings, and what was measured.
+
+### Blocking calls
+
+**Pending in turul-rt.** It has no `spawn_blocking` yet. `TaskClass::Blocking` exists, but such a task runs with the
+rest and isolates nothing. There is no example here until turul-rt has a bounded pool to show.
+
+Until then:
+
+- Use an asynchronous client or driver where there is one.
+- If you must block, hand the call to a **fixed number** of threads through a **bounded** queue, and refuse work when the
+  queue is full. On Tokio itself, `spawn_blocking` has a limit on threads but none on the calls waiting for them, so
+  limit those yourself.
+- Do not start a thread for each request, and do not use compute workers for blocking calls: a few slow calls would hold
+  them all.
+
+Dropping the handler does not stop a blocking call. It runs to its end and keeps its thread until then.
+
+## For framework authors: classify at dispatch
+
+A framework such as an MCP or A2A server knows what each operation is, so its users should not have to. The rule comes
+from turul-rt's
+[ADR-002 D9](https://github.com/aussierobots/turul-rt/blob/main/docs/adr/ADR-002-runtime-contract.md), most specific
+first:
+
+```mermaid
+flowchart TD
+    M[Message] --> Q1{"The protocol's own control<br/>operation?"}
+    Q1 -- yes --> Control["Control, whatever a<br/>registration says"]
+    Q1 -- no --> Q2{Did its registration<br/>say what it is?}
+    Q2 -- yes --> Said[that class]
+    Q2 -- no --> Q3{Did the application<br/>set a default?}
+    Q3 -- yes --> Default[the default]
+    Q3 -- no --> User[User]
+```
+
+How that could look in each protocol. Neither framework does this yet:
+
+| Class | MCP | A2A |
+|---|---|---|
+| `Control` | `ping`, `notifications/cancelled` | `CancelTask`, `GetTask` |
+| From the registration | `tools/call`, by the tool's name | `SendMessage`, by the agent or skill it reaches |
+| `User` | everything else | everything else |
+
+**The method name is not always enough.** Every MCP tool arrives as `tools/call`, so the framework has to read the tool's
+name from the parameters. It has the parsed `JsonRpcRequest` in hand before it spawns, so this costs one lookup.
+
+An application then says only what the framework cannot know, once:
+
+```rust
+use std::sync::Arc;
+use turul_rpc_examples::{Activity, Rpc};
+use turul_rt::TaskClass;
+
+let rpc = Rpc::new(&Arc::<Activity>::default());
+assert_eq!(rpc.class_of("status"), TaskClass::Control); // the framework's own
+assert_eq!(rpc.class_of("primes"), TaskClass::Cpu); // registered as computing
+assert_eq!(rpc.class_of("lookup"), TaskClass::User); // nobody said anything
+```
+
+Keep the class out of handlers and off the wire. A client that could choose its class could take the control workers.
+The table belongs in the framework: `turul-rpc` has no field for it, and its handlers run unchanged on any runtime.
+
+Classify each member of a batch by itself, and spawn each with its own class. `handle_batch` runs a whole batch in the
+caller's task, so it can have only one.
+
+## Serving over HTTP
+
+[`rpc-over-http`](../examples/src/bin/rpc-over-http.rs) puts the service behind `POST /rpc`:
+
+| Body | Answer |
+|---|---|
+| A request, or a batch with at least one | `200`, `application/json` |
+| Notifications alone | `202`, empty |
+| A request for a streaming method | `200`, `text/event-stream`, one frame to an event |
+| Not JSON, or not JSON-RPC | `200` with a JSON-RPC error |
+| Over 1 MiB (the example's own limit) | `413` |
+| A stream over `max_streams`, if you set one | `503`, before the handler runs |
+
+Its calls run on the request's scope, `cx.task()`, so a client that leaves cancels them. The example has no
+authentication, sessions or TLS. It is a starting point for an application, not an implementation of the MCP or A2A
+transport.
+
+## Limitations
+
+- `handle_batch` runs members in turn, passes no session context and discards notification errors.
+- `SessionContext` has no cancellation token. A handler learns of cancellation by being dropped.
+- No bounded pool for blocking calls, here or yet in turul-rt.
+- No limits on body size, batch size, concurrency or time. All four are the caller's.
+- A panic in a handler reaches whoever polls the dispatcher. Only a task boundary turns it into an error reply.
+- No client: [ADR-004](adr/004-non-goals-for-v0-1.md) leaves out request ids and matching replies to requests.
+
+## Checking this guide
+
+`cargo test --features tokio` in [`examples/`](../examples/README.md) compiles and runs the Rust snippets above, runs
+both programs on Turul Native and on Tokio, and checks that `handle_batch` is sequential and that a compute worker keeps
+other calls moving. It needs turul-rt and turul-http cloned beside this repository, so the main workspace's tests do not
+include it. [CI](../.github/workflows/examples.yml) runs it for every pull request, on each backend, against pinned
+revisions of both.

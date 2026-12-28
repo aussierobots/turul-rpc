@@ -117,3 +117,6 @@ published in a future minor release if real demand materializes.
 ## Revision log
 
 - 2026-05-10: Initial proposal accepted.
+- 2026-12-28: `examples/` added as a separate, unpublished workspace that
+  runs `turul-rpc` on turul-rt and turul-http. Integration with a runtime or
+  a transport lives there; no crate in this workspace depends on either.

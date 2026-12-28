@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- [Workload guide](docs/workloads.md), linked from the README, and `examples/`: a separate, unpublished workspace that
+  runs `turul-rpc` on turul-rt and over turul-http. No published crate changes.
+- CI that tests `examples/` on the native and Tokio backends against pinned turul-rt and turul-http revisions.
+- [ADR-005](docs/adr/005-bounded-concurrent-batch.md), a proposal for bounded concurrent batch dispatch. Not implemented.
+
 ## [0.2.5] - 2026-11-11
 
 Patch bump of `turul-rpc`, `turul-rpc-core`, `turul-rpc-jsonrpc` and

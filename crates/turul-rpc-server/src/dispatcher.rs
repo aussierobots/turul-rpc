@@ -370,6 +370,40 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn test_batch_failing_notification_has_no_response() {
+        struct FailingNotification;
+
+        #[async_trait]
+        impl JsonRpcHandler for FailingNotification {
+            type Error = TestError;
+
+            async fn handle(
+                &self,
+                method: &str,
+                _params: Option<RequestParams>,
+                _session_context: Option<SessionContext>,
+            ) -> Result<Value, Self::Error> {
+                Err(TestError::UnknownMethod(method.to_string()))
+            }
+
+            async fn handle_notification(
+                &self,
+                _method: &str,
+                _params: Option<RequestParams>,
+                _session_context: Option<SessionContext>,
+            ) -> Result<(), Self::Error> {
+                Err(TestError::TestError("notification failed".to_string()))
+            }
+        }
+
+        let mut dispatcher: JsonRpcDispatcher<TestError> = JsonRpcDispatcher::new();
+        dispatcher.register_method("log".to_string(), FailingNotification);
+
+        let body = r#"[{"jsonrpc":"2.0","method":"log"}]"#;
+        assert!(dispatcher.handle_batch(body).await.is_none());
+    }
+
+    #[tokio::test]
     async fn test_batch_one_invalid_member_others_succeed() {
         let mut dispatcher: JsonRpcDispatcher<TestError> = JsonRpcDispatcher::new();
         dispatcher.register_method("add".to_string(), TestHandler);
