@@ -82,6 +82,10 @@ mod tests {
         assert_eq!(context.session_id, "s-1");
         assert!(context.metadata.is_empty() && context.extensions.is_empty());
         assert!(context.broadcaster.is_none());
-        assert!(before > 0 && (before..=unix_millis()).contains(&context.timestamp));
+        if cfg!(all(target_family = "wasm", target_os = "unknown")) {
+            assert_eq!(context.timestamp, 0);
+        } else {
+            assert!(before > 0 && (before..=unix_millis()).contains(&context.timestamp));
+        }
     }
 }

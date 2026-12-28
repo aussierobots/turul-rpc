@@ -20,9 +20,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
       - run: cargo fmt --all -- --check
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       - run: cargo test --locked --workspace --all-features
+      # Compiled, not run.
+      - name: Tests compile for WebAssembly
+        run: cargo clippy --locked -p turul-rpc-server --tests --all-features --target wasm32-unknown-unknown -- -D warnings
       - run: cargo doc --locked --workspace --all-features --no-deps
         env:
           RUSTDOCFLAGS: -D warnings
@@ -48,5 +52,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
+          targets: wasm32-unknown-unknown
       - run: cargo clippy --locked -p turul-rpc --all-targets ${{ matrix.flags }} -- -D warnings
       - run: cargo test --locked -p turul-rpc ${{ matrix.flags }}
+      - name: Compiles for WebAssembly
+        run: cargo clippy --locked -p turul-rpc --lib ${{ matrix.flags }} --target wasm32-unknown-unknown -- -D warnings
